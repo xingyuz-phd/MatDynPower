@@ -1,6 +1,10 @@
 function d = admittance(name,buses,Y)
 % Passive one- or multiport element. Current into the grid is -Y*vPorts.
 % All values use the common network base. Bus ordering is the row order of Y.
+    if nargin==0
+        d.dae=@evaluate;
+        return
+    end
     buses=buses(:); n=numel(buses);
     validateattributes(Y,{'numeric'},{'2d','size',[n n],'finite'});
     d.name=char(name); d.bus=buses;

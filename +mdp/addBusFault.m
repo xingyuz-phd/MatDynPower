@@ -28,10 +28,10 @@ function model = addBusFault(model,bus,zOhm,tOn,tOff)
     % Assign individual fields so cases with existing callback events keep them.
     model.events(n+1).time=tOn;
     model.events(n+1).name='fault on';
-    model.events(n+1).action=struct('type','busShunt','bus',bus,'deltaY',y);
+    model.events(n+1).action=struct('type','busShunt','bus',bus,'deltaY',y,'zOhm',zOhm);
     model.events(n+2).time=tOff;
     model.events(n+2).name='fault cleared';
-    model.events(n+2).action=struct('type','busShunt','bus',bus,'deltaY',-y);
+    model.events(n+2).action=struct('type','busShunt','bus',bus,'deltaY',-y,'zOhm',zOhm);
     [~,order]=sort([model.events.time]);
     model.events=model.events(order);
 end

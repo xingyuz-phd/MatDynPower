@@ -19,14 +19,14 @@ out = sim(mdl);
 
 Replace `c.raw` and `c.dyr` with paths to compatible files. `mdp.importCase` solves the power flow, initializes each machine and represents each in-service P/Q load by the admittance that draws its RAW power at the solved voltage. The reader targets the supplied RAW v34 layout, AC branches, two-winding transformers and one in-service machine per bus. Each machine needs GENROU, IEEET1 and either HYGOV or TGOV1. The reader covers a subset of PSS/E. Other sections such as fixed shunts and additional DYR control models are outside the importer's coverage.
 
-The fault helper takes an **external bus number**, a finite nonzero per-phase impedance in **ohms**, and application and clearing times in **seconds**. At the fault bus it adds `(baseKV^2/systemMVA)/zOhm` to the diagonal network admittance, then removes the same value at clearing. Use a new output filename when generating a revised study. The model file stores its case snapshot and output times. Keep the matching MatDynPower code on the MATLAB path when reopening it.
+The fault helper takes an **external bus number**, a finite nonzero per-phase impedance in **ohms**, and application and clearing times in **seconds**. At the fault bus it adds `(baseKV^2/systemMVA)/zOhm` to the diagonal network admittance, then removes the same value at clearing. Use a new output filename when generating a revised study. The model file stores its case snapshot, output times and portable evaluator names. Run `setupMatDynPower` in the matching checkout before reopening it on another machine. Custom device evaluators must be named MATLAB functions on the path, with numeric, logical, text, struct or cell data in the case.
 
 ## Inspect the diagram
 
 | Open in the generated model | What it contains |
 | --- | --- |
 | **Network topology** | A connectivity plot built from the external RAW bus numbers, individual line and transformer circuits, and device terminal connections. Scheduled bus-shunt locations appear in red. The view is also available using `[p,G] = mdp.plotNetwork(model)`; inspect `G.Nodes` and `G.Edges` for identifiers. |
-| **Devices** | One named subsystem for each device. Dynamic devices have a continuous Integrator. The local scopes expose the device variables, terminal voltage and current. A machine contains the states of its synchronous machine, exciter and governor. |
+| **Devices** | One named subsystem for each device. Dynamic devices have a continuous Integrator. The local scopes expose the device variables, terminal voltage and current. A machine groups its synchronous machine, exciter and governor states. Its subsystem description lists the RAW unit ID, DYR model names and variable order. |
 | **Network DAE** | Solves device algebraic equations and bus current balance from the present differential states. It returns consistent descriptor variables, differential rates and terminal currents. |
 | **Scheduled events** | Step blocks mark the switching instants. Simultaneous actions form one stage. Applying or clearing a bus fault leaves device differential states continuous and recomputes the network voltage for the new admittance. |
 

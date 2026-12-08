@@ -34,7 +34,8 @@ function mdl = buildSimulink(model,times,filename,options)
     new_system(mdl);
     try
         ws=get_param(mdl,'ModelWorkspace');
-        assignin(ws,'mdpPlan',plan);
+        assignin(ws,'mdpCase',mdp.simulinkCase(model,'pack'));
+        assignin(ws,'mdpTimes',times(:));
         set_param(mdl,'SimulationMode','normal','SolverType','Variable-step','Solver','ode15s', ...
             'StartTime',number(times(1)),'StopTime',number(times(end)), ...
             'RelTol',number(rel),'AbsTol',number(ab),'MaxStep',step, ...
@@ -58,8 +59,8 @@ function mdl = buildSimulink(model,times,filename,options)
         link(mdl,'Network DAE/3','portCurrent/1');
         add_block('built-in/SubSystem',[mdl '/Network topology'], ...
             'Position',[50 260 195 305], ...
-            'OpenFcn',['mdp.plotNetwork(getfield(getVariable(' ...
-                       'get_param(bdroot(gcb),''ModelWorkspace''),''mdpPlan''),''a'',''model''));'], ...
+            'OpenFcn',['mdp.plotNetwork(getVariable(' ...
+                       'get_param(bdroot(gcb),''ModelWorkspace''),''mdpCase''));'], ...
             'Description','Double-click to view buses, branch records and device terminals.');
         % Catch parameter, port-width and sample-time errors before saving.
         set_param(mdl,'SimulationCommand','update');
@@ -88,13 +89,21 @@ function makeSchedule(sys,plan)
     schedule=plan.a.model.events;
     for k=1:n
         label=sprintf('Event %d',k);
-        hit=find(abs([schedule.time]-events(k))<=max(2e-12,64*eps(max(1,abs(events(k))))),1);
-        if ~isempty(hit) && isfield(schedule,'name')
-            label=[label ' ' strrep(char(schedule(hit).name),'/','_')];
+        hits=find(abs([schedule.time]-events(k))<=max(2e-12,64*eps(max(1,abs(events(k))))));
+        details=cell(numel(hits),1);
+        for j=1:numel(hits)
+            event=schedule(hits(j)); action=event.action;
+            text=char(action.type);
+            if isfield(event,'name') && ~isempty(event.name), text=char(event.name); end
+            if isfield(action,'bus'), text=sprintf('%s at bus %g',text,action.bus); end
+            if j==1, label=[label ' ' strrep(text,'/','_')]; end
+            if isfield(action,'zOhm'), text=sprintf('%s, Z = %s ohm',text,mat2str(action.zOhm)); end
+            details{j}=text;
         end
         y=30+55*(k-1);
         add_block('simulink/Sources/Step',[sys '/' label],'Time',number(events(k)), ...
-            'Before','0','After','1','SampleTime','0','Position',[60 y 110 y+25]);
+            'Description',strjoin(details,newline),'Before','0','After','1','SampleTime','0', ...
+            'Position',[60 y 110 y+25]);
         if n==1, dest='Stage/1'; else, dest=sprintf('Stage index/%d',k); end
         link(sys,[label '/1'],dest);
     end
@@ -126,8 +135,14 @@ function makeDevices(sys,plan)
         name=sprintf('d%03d_%s',k,matlab.lang.makeValidName(a.names{k}));
         sub=[sys '/' name]; y=50+145*(k-1);
         description=sprintf('%s. External bus order %s.',a.names{k},mat2str(d.bus(:).'));
+        if isfield(d,'sourceId')
+            description=sprintf('%s RAW device ID %s.',description,char(string(d.sourceId)));
+        end
+        if isfield(d,'modelNames')
+            description=sprintf('%s DYR models: %s.',description,strjoin(d.modelNames,', '));
+        end
         if isfield(d,'variableNames') && ~isempty(d.variableNames)
-            description=[description ' Device variable order: ' strjoin(d.variableNames,', ') '.'];
+            description=[description ' Device variable order: ' char(strjoin(string(d.variableNames(:)),', ')) '.'];
         end
         add_block('built-in/SubSystem',sub,'Position',[455 y 675 y+85], ...
             'Description',[description ' Voltage and current channels use real components followed by imaginary components.']);

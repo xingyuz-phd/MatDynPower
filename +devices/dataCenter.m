@@ -279,7 +279,7 @@ function [m,x] = sampledSupervisor(t,v,x,p,m,r,schedule)
             names = {'online','backup','bypass'};
             target = names{schedule(k,2)+1}; m.lastSchedule = k;
         end
-    else
+    elseif ~isempty(r)
         outside = v<r.band(1) || v>r.band(2);
         if outside && isnan(m.abnormalSince), m.abnormalSince=t; end
         if ~outside, m.abnormalSince=NaN; end
