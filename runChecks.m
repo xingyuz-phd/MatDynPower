@@ -1,9 +1,10 @@
 function runChecks(fullStudy)
-% Exercise the descriptor interface, example studies, and historical reference.
+%RUNCHECKS Run framework, device and example regression checks.
+%   runChecks(true) also runs the 30 s data-center case and source comparisons.
     if nargin==0, fullStudy=false; end
-    root=fileparts(mfilename('fullpath'));
-    addpath(fullfile(root,'tests'),fullfile(root,'examples','twoBus'), ...
-        fullfile(root,'examples','case39'));
+    root = setupMatDynPower();
+    addpath(fullfile(root,'tests'));
+    checkEntryPoints();
     checkDescriptor();
     checkDeviceDefinitions();
     checkMultipleSites();

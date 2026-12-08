@@ -42,6 +42,10 @@ The two HYGOV implementations use different gate-controller equations. MatDynPow
 
 In a separate sensitivity run, both solvers used the Bus 31 TGOV1 model and parameters at Bus 30. The other nine generators, network, events and acceptance limits were identical to the reference run. All 138 checks passed. The fault-case P30 result is sensitive to the governor choice. This experiment does not isolate the contribution of each HYGOV term. The published benchmark uses the original HYGOV record. [Sensitivity run with the alternative governor](https://github.com/xingyuz-phd/MatDynPower/actions/runs/48023858853)
 
+## Relation to the v1 HYGOV decision
+
+Version 1 retains the machine-base DYR water-flow coefficient. For the PNNL Bus 32 trip the original model is closer to the published PSS/E Bus 30 active-power waveform. The comparator continues to report the single out-of-tolerance P30 fault channel. The PNNL comparison uses the published 5 s disturbance time. [Waveform overlays, uncertainty and measured errors](../../docs/validation/pnnl-bus30.md)
+
 ## Reproduce
 
 From the repository root, run the MATLAB exporter and Python reference separately:

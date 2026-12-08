@@ -1,60 +1,39 @@
 # MatDynPower
 
-MatDynPower is a MATLAB framework for positive-sequence power-system dynamics. Define a network, attach device models to its buses, and pass the assembled system to a descriptor differential-algebraic equation (DAE) solver. Each device supplies its own equations and terminal currents. The same solver runs a two-bus feeder, a system with multiple dynamic loads, and the PNNL 39-bus example.
+MatDynPower v1.0.0 is a MATLAB framework for balanced, positive-sequence power-system dynamics. A case connects devices to buses. Each device provides its descriptor equations, mass matrix, operating-point initializer and terminal currents. The solver assembles the system, integrates it with `ode15s` and restores algebraic consistency after switches.
 
-## Run a model
+## Run a first model
 
-From the repository root in MATLAB:
+Open the repository root in MATLAB and run the two-bus feeder. The demand changes at 0.15 s and a shunt closes at 0.40 s. The project uses base MATLAB and is tested with R2024b.
 
 ```matlab
-addpath(fullfile('examples','twoBus'))
-model = makeTwoBus();
-r = mdp.simulate(model, (0:0.01:0.8).');
+setupMatDynPower();
+r = runTwoBus(false);
 plot(r.t, abs(r.V(:,r.busIDs==37)))
-xlabel('Time (s)'); ylabel('Load-bus voltage (pu)')
+xlabel('Time (s)')
+ylabel('Bus 37 voltage magnitude (pu)')
 ```
 
-The feeder contains a voltage source, a line, a recovering load, and a switched shunt. A demand step changes the load conductance over time. Closing the shunt changes the terminal voltage immediately, while the conductance state stays continuous. [Two-bus model](examples/twoBus/makeTwoBus.m)
+To run your own case, pass its model record and output times to `mdp.simulate`. The examples use this same interface. [User guide](docs/user-guide.md) · [Device and solver interface](docs/descriptor-interface.md) · [MATLAB function index](Contents.m)
 
-## How the framework works
+## Project layout
 
-1. **Describe the system.** A study provides external bus IDs, a network admittance matrix, an initial voltage estimate, a list of devices, and any scheduled events. A line may be represented by a two-port component or included once in the admittance matrix.
-2. **Assemble the DAE.** Each device contributes a local mass matrix, differential and algebraic equations, and currents injected into its connected buses. The assembler maps local indices into the global state vector, constructs a sparse mass matrix and adds real and imaginary Kirchhoff current balance equations at every bus.
-3. **Integrate and handle events.** The solver finds consistent algebraic initial values and integrates the assembled equations using MATLAB's `ode15s`. Network switching, parameter steps and device relay transitions trigger a new algebraic solution. Requested output times are independent of the adaptive integration steps.
-4. **Read the result.** `r.V` holds complex bus phasors, `r.devices{k}.x` the local variables, and `r.devices{k}.current` the complex current at each port. `r.eventLog` records switches and controller transitions.
-
-```matlab
-a = mdp.assemble(model);
-spy(a.M)                       % differential blocks and algebraic rows
-spy(a.JPattern)                % coupling between equations and unknowns
-```
-
-## Components and examples
-
-| Location | Contents |
+| Location | Purpose |
 | --- | --- |
-| [+mdp](+mdp) | System assembly, residual evaluation, consistent initialization and time integration |
-| [+devices](+devices) | Voltage source, passive admittance, line or transformer, recovering load, synchronous generating unit, and UPS-supplied computing load |
-| [+psio](+psio) and [+psnet](+psnet) | PSS/E data readers, steady-state network construction and Newton power flow |
-| [Two-bus feeder](examples/twoBus) | Minimal worked example with a local differential state, algebraic port currents and a switch |
-| [PNNL New England 39-bus study](examples/case39) | Imported network, ten generating units, an optional data center, and two disturbances for cross-validation against ANDES |
-| [Tests](tests) | Analytic solutions, multiport connections, non-diagonal mass matrices, relay events and multiple data centers |
+| [+mdp](+mdp) | Assemble device equations and network current balance, find consistent initial conditions, integrate and process events |
+| [+devices](+devices) | One file per device type. Includes synchronous generating units, UPS-supplied computing loads, passive components and a recovering load |
+| [+psio](+psio) and [+psnet](+psnet) | Import supported PSS/E data, construct network admittances and solve the operating point |
+| [Two-bus feeder](examples/twoBus/makeTwoBus.m) | Small example of multiport connections, load dynamics and switching |
+| [New England 39-bus example](examples/case39/README.md) | PNNL network and ten generators, with an optional data center at Bus 18 |
+| [Tests](tests) | Analytic, device, integration and cross-simulator checks |
 
-Each device type has one MATLAB function file in `+devices`. To change a dynamic model, edit its DAE, steady-state initialization and local mass matrix together in [synchronousMachine.m](+devices/synchronousMachine.m) or [dataCenter.m](+devices/dataCenter.m). Calling either function without arguments returns its model definition. Use `definition.fromOperatingPoint(...)` to initialize an instance from a solved terminal operating point.
+## Validation and the HYGOV decision
 
-The current solver supports real, constant local mass matrices with an invertible differential block and separate index-1 algebraic rows. Dynamic devices exchange balanced complex current and voltage phasors. The synchronous machine, exciter and governor currently form one generating-unit component; the UPS and PSU form one computing-load component. Their internal variables remain accessible. [Device interface and assembly equations](docs/descriptor-interface.md)
+**Version 1 retains the original machine-base HYGOV water-flow equation.** At Bus 30, the DYR value is `Tw = 0.965 s`. Following a Bus 32 generator trip, the original model matched PNNL's published PSS/E active-power trace with **3.67 MW RMSE** over 5.25–15 s. The ANDES-aligned equations gave **11.41 MW**. Changing only the water-flow term increased the error to **14.03 MW**. These errors use identifiable PSS/E pixels in the published plot. [PNNL waveform comparison, data and model decision](docs/validation/pnnl-bus30.md)
 
-## Validation against ANDES
-
-The external benchmark compares MatDynPower's assembled descriptor DAE with an independent ANDES simulation of the same 39-bus RAW/DYR study. It applies a cleared three-phase fault at Bus 16 and, in a separate run, trips the Bus 32 generator. Each run compares all 39 bus voltage magnitudes and the ten machines' rotor frequencies and terminal active/reactive powers.
-
-The [validation protocol](tests/andes/README.md) specifies model mappings, event sampling, tolerances and units. The [ANDES validation workflow](https://github.com/xingyuz-phd/MatDynPower/actions/workflows/andes.yml) publishes both sets of trajectories, overlaid plots and per-channel error metrics. This benchmark covers the network and generating units with impedance loads. The UPS/PSU data-center model has separate model-level and integration regressions.
-
-The December 8, 2026 benchmark passed 69 of 69 channel checks for the generator trip and 68 of 69 for the fault. Bus 30 generator active power exceeded the fault-case tolerances. [Measured errors](tests/andes/README.md#benchmark-results)
-
-### Internal regression checks
+The independent ANDES 1.10.0 benchmark compares 39 bus voltages and ten machines' rotor frequencies and terminal P/Q. The original model passes all 69 channel checks for the trip and 68 of 69 for the fault. The strict comparator flags the Bus 30 active-power difference. The UPS/PSU model has separate device and integration regressions. [ANDES protocol and results](tests/andes/README.md)
 
 ```matlab
-runChecks          % device equilibria, analytic cases, and short network regressions
-runChecks(true)    % also run the full 30 s site case and historical script checks
+runChecks          % quick framework, device and example checks
+runChecks(true)    % also run the 30 s site case and historical source comparisons
 ```

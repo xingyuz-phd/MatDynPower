@@ -36,6 +36,14 @@ function checkMachines()
         expected=[1;8;6;1;0.04;0.05;dyn.ieeet1(k,1);0.04;0.8;1.2;zeros(6,1)];
         if k==1
             expected(11:14)=[0.1;0.3*4;0.3;1];
+            % A disturbed water column distinguishes the machine-base law
+            % from one that rescales Tw by the machine/system MVA ratio.
+            state = d.x0;
+            state(14) = 1.01*state(13);     % q/g = 1.01
+            rhs = d.evaluate(0,state,v(k),d.context);
+            tw = unit.hygov(9);
+            assert(abs(rhs(14)/d.M(14,14)-(1-1.01^2)/tw)<1e-12, ...
+                'HYGOV water flow must use the machine-base DYR time constant.');
         else
             expected(11:12)=[0.4;1.2];
         end
