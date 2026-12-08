@@ -43,6 +43,7 @@ function runChecks(fullStudy)
         assert(v.initial.replacedMW<158 && v.initial.replacedMW>0);
     end
     if fullStudy
+        checkSourceParity();
         q=case39Config('emt'); y=runCase39(q);
         assert(y.t(end)==q.stop && any(y.site.mode==1) && max(y.site.work)>1 && ...
             all(isfinite(y.V(:))) && y.maxPortResidual<1e-9);

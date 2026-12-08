@@ -22,7 +22,7 @@ plotCase39(r)
 | `emt` | Uses the EMT site annotation of 200 MW at 1 pu workload as a sizing target at the original solved Bus 18 voltage. Initial demand is recalculated because the local workload starts at 0.1 pu, then ramps to 0.8 pu from 2 to 2.5 s. |
 | `nameplate` | Uses the same timing with an explicit 90 MVA computing-equipment base, corresponding to 60 parallel 1.5 MVA UPS units in the EMT case. The resulting MW follow the equations. |
 
-The three dynamic-site presets default to a Bus 16 fault from 10.0 to 10.1 s and run for 30 s. Fault impedance is the supplied phasor script's `j0.1` ohm on the Bus 16 voltage base. After 20 s the local workload alternates between 0.24 and 1.04 pu, with a time average of 0.8 pu. Set `c.work.waveAt=Inf` to disable modulation. The site presets use a 0.5 ms integration step to resolve the 100 Hz VSI voltage controller. Use `runChecks(true)` to include the full 30 s case in the regression suite.
+The three dynamic-site presets default to a Bus 16 fault from 10.0 to 10.1 s and run for 30 s. Fault impedance is the supplied phasor script's `j0.1` ohm on the Bus 16 voltage base. After 20 s the local workload alternates between 0.24 and 1.04 pu, with a time average of 0.8 pu. Set `c.work.waveAt=Inf` to disable modulation. The site presets use a 0.5 ms integration step to resolve the 100 Hz VSI voltage controller. Use `runChecks(true)` to run the full 30 s case and compare all bus and generator output channels against the supplied MATLAB script through both its generator trip and its cleared fault.
 
 ## Change a study
 
