@@ -1,4 +1,4 @@
-name: Bus 30 HYGOV equation diagnosis
+name: PNNL PSS/E published-curve comparison
 on: [push, workflow_dispatch]
 permissions:
   contents: read
@@ -12,16 +12,16 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m pip install -r tests/andes/requirements.txt
-      - run: python tests/andes/run_reference.py --output results/andes --event fault
+      - run: python tests/andes/run_reference.py --output results/andes
       - uses: matlab-actions/setup-matlab@v2
         with:
           release: R2024b
       - uses: matlab-actions/run-command@v2
         with:
           command: addpath('tests/andes'); runHydroAudit('results/variants')
-      - run: python tests/andes/score_hydro.py
+      - run: python tests/andes/compare_pnnl.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: hydro-equation-sensitivity
+          name: pnnl-curve-comparison
           path: results/

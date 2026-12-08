@@ -23,7 +23,7 @@ BUS_IDS = list(range(1, 40))
 GEN_BUSES = list(range(30, 40))
 DYNAMICS = {"GENROU": 10, "IEEET1": 10, "HYGOV": 1, "TGOV1": 9}
 TSTEP = 0.001
-END = 3.0
+END = 30.0
 
 
 def fields(line):
@@ -129,14 +129,14 @@ def simulate(raw, dyr, event, output):
         if vn != 345 or ss.config.mva != 100:
             raise ValueError("The Bus 16 fault base has changed")
         xf = 0.1 / (vn**2 / ss.config.mva)
-        ss.add("Fault", bus=16, rf=0, xf=xf, tf=1.0, tc=1.1)
-        event_data = {"bus": 16, "on_s": 1.0, "off_s": 1.1, "r_pu": 0.0, "x_pu": xf}
+        ss.add("Fault", bus=16, rf=0, xf=xf, tf=5.0, tc=5.1)
+        event_data = {"bus": 16, "on_s": 5.0, "off_s": 5.1, "r_pu": 0.0, "x_pu": xf}
     else:
         matches = [idx for idx, bus in zip(ss.GENROU.idx.v, ss.GENROU.bus.v) if int(bus) == 32]
         if len(matches) != 1:
             raise ValueError("Expected one GENROU at Bus 32")
-        ss.add("Toggle", {"model": "GENROU", "dev": matches[0], "t": 1.0})
-        event_data = {"generator_bus": 32, "trip_s": 1.0}
+        ss.add("Toggle", {"model": "GENROU", "dev": matches[0], "t": 5.0})
+        event_data = {"generator_bus": 32, "trip_s": 5.0}
 
     ss.PFlow.config.tol = 1e-10
     ss.TDS.config.tf = END
@@ -180,22 +180,6 @@ def simulate(raw, dyr, event, output):
         raise RuntimeError(f"Nonfinite ANDES output for {event}")
     np.savetxt(output / f"{event}.csv", values, delimiter=",", fmt="%.12g",
                header=",".join(columns), comments="")
-    hydro = ss.HYGOV
-    ratio = float(hydro.Sn.v[0])/ss.config.mva
-    if abs(ratio-4.8) > 1e-8:
-        raise ValueError(f"Unexpected hydro base ratio {ratio}")
-    def state(var):
-        return ts.x[:, var.a[0]]
-    def algebraic(var):
-        return ts.y[:, var.a[0]]
-    a30 = ts.y[:, ss.Bus.a.a[ib[29]]]
-    a2 = ts.y[:, ss.Bus.a.a[ib[1]]]
-    radial = ss.config.mva * columns["V30"] * columns["V2"] * np.sin(a30-a2) / (.0181*1.025)
-    extra = np.column_stack((t,columns["P30"],state(hydro.LG.y),state(hydro.gtpos)/ratio,
-                            state(hydro.LAG.y)/ratio,state(hydro.q.y)/ratio,algebraic(hydro.h),
-                            algebraic(hydro.pout)*ss.config.mva,columns["F30"],radial))
-    np.savetxt(output/"hydro.csv",extra,delimiter=",",fmt="%.12g",
-               header="time,P30,e,xc,g,q,h,pm,F30,radial",comments="")
     return {"event": event_data, "samples": len(t), "mva": ss.config.mva,
             "freq_hz": ss.config.freq, "models": counts}
 
