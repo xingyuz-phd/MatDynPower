@@ -14,7 +14,7 @@ xlabel('Time (s)')
 ylabel('Bus 37 voltage magnitude (pu)')
 ```
 
-To run your own case, pass its model record and output times to `mdp.simulate`. The examples use this same interface. [User guide](docs/user-guide.md) · [Device and solver interface](docs/descriptor-interface.md) · [MATLAB function index](Contents.m)
+To run your own case, pass its model record and output times to `mdp.simulate`. The examples use this same interface. [User guide](docs/user-guide.md) · [Device model reference](docs/device-models.md) · [Device and solver interface](docs/descriptor-interface.md) · [MATLAB function index](Contents.m)
 
 ## Project layout
 

@@ -15,6 +15,8 @@ $$
 
 The global residual is `mdp.residual(t,z,zdot,a)` with `a=mdp.assemble(model)`. The local equation rows and complex current-balance rows are evaluated by `mdp.equations`. These functions can also be called directly for equilibrium checks or residual inspection.
 
+The [device model reference](device-models.md) lists v1 constructors, state ordering and per-unit bases for the supplied models.
+
 ## Device record
 
 | Field | Meaning |

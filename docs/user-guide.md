@@ -29,6 +29,8 @@ disp(r.eventLog)
 | `r.initialResidual` | Infinity norm of the initial descriptor residual using the consistent slope. A steady operating point additionally requires zero differential right-hand sides. |
 | `r.maxAlgebraicResidual` | Largest algebraic residual at the returned samples. |
 
+For machine, controller and computing-load state names, see the [device model reference](device-models.md).
+
 ## Run an imported study
 
 ```matlab
