@@ -77,6 +77,10 @@ The paper specifies active power at the port. The separate auxiliary equivalent 
 
 The online, backup, bypass and recovery modes are available. The automatic relay compares the solved voltage with the moving EMT ride-through envelope after the 5 s enable. It applies the 0.05 s trip delay and 5 s return delay to the resulting request. Scheduled transfers can exercise bypass. The paper's standalone prescribed sag and preselected transfer timestamps are replaced by closed-loop operation on the network. AFE current follows the positive-sequence voltage angle; the balanced phasor model does not simulate PLL angle dynamics.
 
+## External validation
+
+The original static-load network is also simulated independently in ANDES. The benchmark covers the Bus 16 fault and Bus 32 generator trip. The homologous channels, event conventions and acceptance criteria are listed in the [ANDES protocol](../../tests/andes/README.md).
+
 ## Outputs and checks
 
 | Output | Meaning |

@@ -31,4 +31,35 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m pip install -r tests/andes/requirements.txt
-      - run: python -c "import andes; print(andes.__version__)"
+      - run: python tests/andes/run_reference.py --output results/andes
+      - uses: actions/upload-artifact@v4
+        with:
+          name: andes-trajectories
+          path: results/andes/
+          if-no-files-found: error
+  compare:
+    needs: [matdynpower, andes]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy matplotlib
+      - uses: actions/download-artifact@v4
+        with:
+          name: matdynpower-trajectories
+          path: results/matdynpower/
+      - uses: actions/download-artifact@v4
+        with:
+          name: andes-trajectories
+          path: results/andes/
+      - run: python tests/andes/compare.py results
+      - name: Publish numerical comparison
+        if: always() && hashFiles('results/comparison/summary.md') != ''
+        run: cat results/comparison/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: andes-validation
+          path: results/

@@ -44,11 +44,15 @@ Each device type has one MATLAB function file in `+devices`. To change a dynamic
 
 The current solver supports real, constant local mass matrices with an invertible differential block and separate index-1 algebraic rows. Dynamic devices exchange balanced complex current and voltage phasors. The synchronous machine, exciter and governor currently form one generating-unit component; the UPS and PSU form one computing-load component. Their internal variables remain accessible. [Device interface and assembly equations](docs/descriptor-interface.md)
 
-## Verification
+## Validation against ANDES
+
+The external benchmark compares MatDynPower's assembled descriptor DAE with an independent ANDES simulation of the same 39-bus RAW/DYR study. It applies a cleared three-phase fault at Bus 16 and, in a separate run, trips the Bus 32 generator. Each run compares all 39 bus voltage magnitudes and the ten machines' rotor frequencies and terminal active/reactive powers.
+
+The [validation protocol](tests/andes/README.md) specifies model mappings, event sampling, tolerances and units. The [ANDES validation workflow](https://github.com/xingyuz-phd/MatDynPower/actions/workflows/andes.yml) publishes both sets of trajectories, overlaid plots and per-channel error metrics. This benchmark covers the network and generating units with impedance loads. The UPS/PSU data-center model has separate model-level and integration regressions.
+
+### Internal regression checks
 
 ```matlab
-runChecks          % generic analytic checks and short example regressions
-runChecks(true)    % also run the 30 s study and the source-script comparison
+runChecks          % device equilibria, analytic cases, and short network regressions
+runChecks(true)    % also run the full 30 s site case and historical script checks
 ```
-
-The tests compare the feeder voltage to an analytic solution, integrate coupled windings with a non-diagonal inductance matrix, and check independent relay operation in a two-site system. The 39-bus regressions compare the assembled DAE against the earlier Modified Euler implementation. [MATLAB regression workflow](.github/workflows/matlab.yml)
