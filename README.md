@@ -25,7 +25,3 @@ To run your own case, pass its model record and output times to `mdp.simulate`. 
 | [+psio](+psio) and [+psnet](+psnet) | Import supported PSS/E data, construct network admittances and solve the operating point |
 | [Two-bus feeder](examples/twoBus/makeTwoBus.m) | Small example of multiport connections, load dynamics and switching |
 | [New England 39-bus example](examples/case39/README.md) | PNNL network and ten generators, with an optional data center at Bus 18 |
-
-## HYGOV model choice
-
-Version 1 uses the original machine-base water-flow equation with `Tw = 0.965 s` at Bus 30. After the Bus 32 trip, this formulation followed PNNL's published PSS/E active-power trace more closely than the ANDES-aligned alternative (3.67 versus 11.41 MW RMSE over 5.25–15 s). [Archived waveform comparison and data](docs/validation/pnnl-bus30.md)

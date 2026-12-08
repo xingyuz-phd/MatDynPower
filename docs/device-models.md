@@ -15,7 +15,7 @@ One generating-unit device combines GENROU, IEEET1 and one governor. For a new i
 | 11–14, TGOV1 | `xGov1` through `xGov4` | Valve/governor lag and turbine lag. Slots 13–14 are reserved algebraic zeros. |
 | 15–16 | `id`, `iq` | Algebraic stator currents on the machine MVA base. The device scales its terminal injection to the system base. |
 
-Initialization derives the rotor angle, winding states and control references from `V0` and `S0`, then checks the local equations and port power. When changing a governor, check both equilibrium and a disturbed operating point. For HYGOV, the latter distinguishes the machine-base DYR water time constant from a system-base rescaling. [Bus 30 validation](validation/pnnl-bus30.md)
+Initialization derives the rotor angle, winding states and control references from `V0` and `S0`, then checks the local equations and port power.
 
 ## UPS-supplied computing load
 

@@ -77,10 +77,6 @@ The paper specifies active power at the port. The separate auxiliary equivalent 
 
 The online, backup, bypass and recovery modes are available. The automatic relay compares the solved voltage with the moving EMT ride-through envelope after the 5 s enable. It applies the 0.05 s trip delay and 5 s return delay to the resulting request. Scheduled transfers can exercise bypass. The paper's standalone prescribed sag and preselected transfer timestamps are replaced by closed-loop operation on the network. AFE current follows the positive-sequence voltage angle; the balanced phasor model does not simulate PLL angle dynamics.
 
-## Bus 30 hydro governor
-
-The example uses the original machine-base HYGOV water-flow equation at Bus 30. [Archived PNNL waveform comparison](../../docs/validation/pnnl-bus30.md)
-
 ## Outputs
 
 | Output | Meaning |
@@ -98,6 +94,7 @@ The example uses the original machine-base HYGOV water-flow equation at Bus 30. 
 
 ## Model sources
 
+- [Archived Bus 30 active-power waveforms](../../docs/validation/pnnl-bus30.md)
 - [PNNL enhanced IEEE 39-bus test system](https://github.com/pnnltestsystem/Enhanced-IEEE-39-Bus-System-with-Inverter-based-Resources-on-Multi-Time-Scale-Platforms)
 - [Data-center RMS model and paper benchmarks, pinned implementation](https://github.com/xingyuz-phd/Data-Center-Analytical-Dynamic-Model/tree/4fd66189ea509b49667f3f82807ea767edfe7d59/RMS)
 - [DC-EMT v1 and the Bus 18 site](https://github.com/xingyuz-phd/Generic-EMT-Modeling-of-Data-Center-Load)
