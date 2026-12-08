@@ -34,12 +34,29 @@ jobs:
         with:
           name: imported-fault-simulink-R2024b
           path: smoke-models/ImportedBusFault.slx
-      - name: Build the fixed-online data-center example
+      - name: Stage an independent checkout to check model portability
+        run: |
+          mkdir -p "$RUNNER_TEMP/site-model-source"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/site-model-source"
+      - name: Build the fixed-online data-center example in the staged checkout
         uses: matlab-actions/run-command@v2
         with:
-          command: setupMatDynPower(); buildCase39Fault(fullfile(pwd,'smoke-models','DataCenterBusFault.slx'))
+          command: dest=fullfile(pwd,'smoke-models','DataCenterBusFault.slx'); cd(fullfile(getenv('RUNNER_TEMP'),'site-model-source')); setupMatDynPower(); buildCase39Fault(dest);
+      - name: Relocate the generator checkout before opening the saved model
+        run: mv "$RUNNER_TEMP/site-model-source" "$RUNNER_TEMP/site-model-source-moved"
       - name: Upload fixed-online data-center model
         uses: actions/upload-artifact@v4
         with:
           name: data-center-simulink-R2024b
           path: smoke-models/DataCenterBusFault.slx
+      - name: Run the fixed-online data center and inspect network topology
+        uses: matlab-actions/run-command@v2
+        with:
+          command: smokeFixedSite()
+      - name: Upload sampled bus voltages and terminal power
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: data-center-sampled-values-R2024b
+          path: smoke-models/site-samples.csv
+          if-no-files-found: ignore

@@ -1,5 +1,9 @@
 function d = voltageSource(name,bus,E,Z)
 % Thevenin voltage source behind finite series impedance, on the network base.
+    if nargin==0
+        d.dae=@evaluate;
+        return
+    end
     validateattributes(E,{'numeric'},{'scalar','finite'});
     validateattributes(Z,{'numeric'},{'scalar','finite','nonzero'});
     validateattributes(bus,{'numeric'},{'scalar','real','finite'});
