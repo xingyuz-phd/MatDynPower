@@ -33,6 +33,9 @@ function runChecks(fullStudy)
     r=runCase39(c); on=r.site.mode==1;
     assert(any(on) && any(r.site.mode==3)); closeTo(r.site.itMW(on),0,1e-9);
     assert(r.maxPortResidual<1e-10 && all(isfinite(r.V(:))));
+    mb=dc.mode(); mb.name='backup'; z=dc.initial(p,v0,0.8); z(6)=0.1;
+    [mb,z]=dc.supervisor(1,v0,z,p,mb,c.site.relay,[1 2]);
+    assert(strcmp(mb.name,'bypass') && z(6)==0);
     % Exercise direct bypass admittance and scheduled return with active machines.
     c.event='none'; c.site.modeSchedule=[0.01 2; 0.03 0]; c.stop=0.05;
     r=runCase39(c); assert(any(r.site.mode==2) && r.site.mode(end)==0);

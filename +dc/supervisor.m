@@ -37,8 +37,9 @@ function [m,x] = supervisor(t,v,x,p,m,r,schedule)
     if strcmp(target,m.name), return; end
     if strcmp(target,'recovery')
         [~,a] = dc.evaluate(t,x,p,v,0,m);
-        m.ibat0=a.iBat; x(5:6)=0;
+        m.ibat0=a.iBat; x(5)=0;
     end
+    if strcmp(m.name,'backup'), x(6)=0; end % reset after capturing recovery current
     if strcmp(target,'backup'), x(5)=0; end
     if strcmp(target,'bypass') || strcmp(m.name,'bypass'), x(7)=0; end
     m.name=target; m.time=t;
