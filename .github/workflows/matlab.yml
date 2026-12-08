@@ -1,12 +1,12 @@
-name: MATLAB regression
+name: Descriptor DAE and benchmark regression
 on:
   push:
-    branches: [main]
+  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  case39:
+  matlab:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

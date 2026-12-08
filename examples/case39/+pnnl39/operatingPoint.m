@@ -1,9 +1,11 @@
-function s = initialize(c)
+function s = operatingPoint(c)
+% Solve the example's operating point for both descriptor and reference runs.
     [net,dyn] = psio.readCase(c.raw,c.dyr);
     nb = numel(net.busIDs);
     Y = psnet.admittance(nb,net.branches,net.xfmrs);
     [V0,S0] = psnet.powerFlow(net,Y);
     s.rawV = V0;
+    s.Ynetwork = Y;
     s.enabled = ~strcmp(c.name,'baseline');
     s.k = find(net.busIDs==c.site.bus,1);
     s.data = dc.parameters(net.f0);

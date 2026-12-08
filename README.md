@@ -1,85 +1,53 @@
 # MatDynPower
 
-MatDynPower is a positive-sequence MATLAB power-system dynamics project. Its first case uses the PNNL New England 39-bus system and replaces the original Bus 18 load with a grid-coupled RMS model of data-center computing equipment. Bus 16 is the fault location. The supplied 39-bus MATLAB program, RAW network and DYR dynamics are included for comparison.
+MatDynPower is a MATLAB framework for positive-sequence power-system dynamics. Define a network, attach device models to its buses, and pass the assembled system to a descriptor differential-algebraic equation (DAE) solver. Each device supplies its own equations and terminal currents. The same solver runs a two-bus feeder, a system with multiple dynamic loads, and the PNNL 39-bus example.
 
-## Run a case
+## Run a model
 
-Open the repository root in MATLAB. The solver uses base MATLAB.
-
-```matlab
-runChecks                         % numerical regression checks
-r = runCase39('matched');          % 158 MW + j30 MVAr initially at Bus 18
-plotCase39(r)
-c = case39Config('emt');           % EMT workload and event timing
-r = runCase39(c);
-plotCase39(r)
-```
-
-| Preset | What changes |
-| --- | --- |
-| `baseline` | Reproduces the supplied static-load network and original generator-trip setup. Bus 32 trips at 5 s. Modified Euler uses 0.004166 s and records every fourth step. Set `c.event='fault'` for the source's alternative Bus 16 fault. |
-| `matched` | Replaces Bus 18 load ID 1 at the original solved operating point. The initial workload is 0.8 pu. The UPS branch draws 128 MW and the auxiliary equivalent draws 30 MW and 30 MVAr. The 0.5 Hz workload modulation starts at 20 s. |
-| `emt` | Uses the EMT site annotation of 200 MW at 1 pu workload as a sizing target at the original solved Bus 18 voltage. Initial demand is recalculated because the local workload starts at 0.1 pu, then ramps to 0.8 pu from 2 to 2.5 s. |
-| `nameplate` | Uses the same timing with an explicit 90 MVA computing-equipment base, corresponding to 60 parallel 1.5 MVA UPS units in the EMT case. The resulting MW follow the equations. |
-
-The three dynamic-site presets default to a Bus 16 fault from 10.0 to 10.1 s and run for 30 s. Fault impedance is the supplied phasor script's `j0.1` ohm on the Bus 16 voltage base. After 20 s the local workload alternates between 0.24 and 1.04 pu, with a time average of 0.8 pu. Set `c.work.waveAt=Inf` to disable modulation. The site presets use a 0.5 ms integration step to resolve the 100 Hz VSI voltage controller. Use `runChecks(true)` to run the full 30 s case and compare all bus and generator output channels against the supplied MATLAB script through both its generator trip and its cleared fault.
-
-## Change a study
+From the repository root in MATLAB:
 
 ```matlab
-c = case39Config('matched');
-c.event = 'none';
-c.site.modeSchedule = [1 2; 2 0];  % enter bypass at 1 s; return online at 2 s
-c.work.waveAt = Inf;
-c.stop = 3;
-r = runCase39(c);
-r.initial                         % PF consistency, base, state derivatives
-r.eventLog                        % actual applied events and transfers
-plot(r.t, r.site.P)               % positive MW = site consumption
+addpath(fullfile('examples','twoBus'))
+model = makeTwoBus();
+r = mdp.simulate(model, (0:0.01:0.8).');
+plot(r.t, abs(r.V(:,r.busIDs==37)))
+xlabel('Time (s)'); ylabel('Load-bus voltage (pu)')
 ```
 
-## Project map
+The feeder contains a voltage source, a line, a recovering load, and a switched shunt. A demand step changes the load conductance over time. Closing the shunt changes the terminal voltage immediately, while the conductance state stays continuous. [Two-bus model](examples/twoBus/makeTwoBus.m)
 
-| Location | Responsibilities |
+## How the framework works
+
+1. **Describe the system.** A study provides external bus IDs, a network admittance matrix, an initial voltage estimate, a list of devices, and any scheduled events. A line may be represented by a two-port component or included once in the admittance matrix.
+2. **Assemble the DAE.** Each device contributes a local mass matrix, differential and algebraic equations, and currents injected into its connected buses. The assembler maps local indices into the global state vector, constructs a sparse mass matrix and adds real and imaginary Kirchhoff current balance equations at every bus.
+3. **Integrate and handle events.** The solver finds consistent algebraic initial values and integrates the assembled equations using MATLAB's `ode15s`. Network switching, parameter steps and device relay transitions trigger a new algebraic solution. Requested output times are independent of the adaptive integration steps.
+4. **Read the result.** `r.V` holds complex bus phasors, `r.devices{k}.x` the local variables, and `r.devices{k}.current` the complex current at each port. `r.eventLog` records switches and controller transitions.
+
+```matlab
+a = mdp.assemble(model);
+spy(a.M)                       % differential blocks and algebraic rows
+spy(a.JPattern)                % coupling between equations and unknowns
+```
+
+## Components and examples
+
+| Location | Contents |
 | --- | --- |
-| [case39Config.m](case39Config.m) | Dataset paths, events, solver settings, site sizing, VRT and workload |
-| [data](data) | Supplied PSS/E v34 RAW network and DYR device parameters |
-| [+psio](+psio) | RAW/DYR parsing, supported device records and external bus numbers |
-| [+psnet](+psnet) | Y-bus, Newton power flow, load conversion, generator Norton equivalent, fault stamps and coupled network solution |
-| [+sgen](+sgen) | GENROU machine, IEEET1 exciter, HYGOV/TGOV1 governors, initialization and state limits |
-| [+dc](+dc) | Paper parameters, nine-state dynamics, equilibrium, workload and UPS supervisory logic |
-| [runCase39.m](runCase39.m) | Event handling, coupled predictor/corrector, and output channels |
-| [runChecks.m](runChecks.m) | Numerical acceptance tests for the supplied dataset, paper model and network coupling |
-| [reference](reference) | Original single-file MATLAB program supplied with this project |
+| [+mdp](+mdp) | System assembly, residual evaluation, consistent initialization and time integration |
+| [+devices](+devices) | Voltage source, passive admittance, line or transformer, synchronous generating unit, and UPS-supplied computing load |
+| [+sgen](+sgen) and [+dc](+dc) | Constitutive equations and controllers used by the generating-unit and computing-load components |
+| [+psio](+psio) and [+psnet](+psnet) | PSS/E data readers, steady-state network construction and Newton power flow |
+| [Two-bus feeder](examples/twoBus) | Minimal worked example with a local differential state, algebraic port currents and a switch |
+| [PNNL New England 39-bus study](examples/case39) | Imported network, ten generating units, optional data center, disturbances, and comparison with the original MATLAB implementation |
+| [Tests](tests) | Analytic solutions, multiport connections, non-diagonal mass matrices, relay events and multiple data centers |
 
-The dataset has 39 buses, 10 machines, 34 lines, 12 transformers, and 19 in-service loads. Although the DYR filename contains `only_TGOV1`, Bus 30 uses HYGOV and buses 31–39 use TGOV1. The input reader follows this dataset's PSS/E v34 conventions, including one machine per generator bus and two-winding transformers. Extend the parsers and initialization together when adding additional PSS/E record types.
+The current solver supports real, constant local mass matrices with an invertible differential block and separate index-1 algebraic rows. Dynamic devices exchange balanced complex current and voltage phasors. The synchronous machine, exciter and governor currently form one generating-unit component; the UPS and PSU form one computing-load component. Their internal variables remain accessible. [Device interface and assembly equations](docs/descriptor-interface.md)
 
-## Bus 18 model
+## Verification
 
-The original load is identified by bus number **and** load ID. Its MW and MVAr participate in power-flow initialization at the replacement operating point. During dynamics the original load stamp is removed exactly once. Other loads retain the source program's constant-impedance conversion.
+```matlab
+runChecks          % generic analytic checks and short example regressions
+runChecks(true)    % also run the 30 s study and the source-script comparison
+```
 
-The paper model represents the balanced computing branch. Its four energy states belong to the UPS DC link, inverter output capacitor, PFC DC link and buck output. Five controller integrals belong to the AFE, battery converter, VSI, PFC and buck. The model uses the paper's buck capacitance of 2.5 pu and its local-to-common-base conversion. The project feeds solved positive-sequence voltage magnitude to the UPS and returns its current to the network at **both** Modified Euler stages. The per-phase power balance and the three-phase terminal power follow the source equations.
-
-The paper specifies active power at the port. The separate auxiliary equivalent is 30 MW and 30 MVAr at the original solved Bus 18 voltage. Its admittance is fixed and its absorbed P and Q vary with voltage squared. This follows the voltage dependence of the EMT static branch and provides an editable site approximation. Motor/VFD dynamics, transformer voltage drop, negative sequence and harmonic ripple are outside this implementation. The 200 MW annotation and the 90 MVA UPS nameplate are separate study choices. A 200 MW target refers to the complete modeled site at the sizing voltage, including converter losses and auxiliary demand.
-
-The online, backup, bypass and recovery modes are available. The automatic relay compares the solved voltage with the moving EMT ride-through envelope after the 5 s enable. It applies the 0.05 s trip delay and 5 s return delay to the resulting request. Scheduled transfers can exercise bypass. The paper's standalone prescribed sag and preselected transfer timestamps are replaced by closed-loop operation on the network. AFE current follows the positive-sequence voltage angle; the balanced phasor model does not simulate PLL angle dynamics.
-
-## Outputs and checks
-
-| Output | Meaning |
-| --- | --- |
-| `r.V`, `r.busIDs` | Complex system-base bus-voltage phasors and corresponding external bus numbers |
-| `r.Eterm`, `r.f`, `r.Pgen`, `r.Qgen` | Generator terminal voltage (pu), frequency (Hz), active power (MW) and reactive power (MVAr), ordered by `r.genBus` |
-| `r.site.P`, `r.site.Q` | Total site MW and MVAr absorbed at Bus 18 |
-| `r.site.itMW`, `r.site.chipMW`, `r.site.work` | UPS grid-input MW, delivered chip MW and local workload command (pu) |
-| `r.site.states`, `r.site.volts` | Four energies followed by five PI integrals; voltages ordered AFE, VSI, PFC, buck (pu) |
-| `r.site.mode` | 0 online, 1 battery backup, 2 bypass, 3 soft recovery |
-| `r.initial`, `r.maxPortResidual` | Initial operating point checks and maximum error in the reconstructed complex site voltage (pu) |
-
-The regression suite includes the original Bus 18 voltage (1.0308265553 pu), frozen-state fault insertion, generator trip, static-load replacement, an independent step response of the paper model, automatic battery transfer, and scheduled bypass. In the stiff-source test the local workload changes from 0.8 to 1 pu at the solved Bus 18 voltage. At 20 ms, using a 0.5 ms step, the expected UPS input is 136.0144453 MW. These checks verify the implementation and make subsequent refactors comparable. A point-by-point EMT validation would also require matched site composition, sensor filtering and PSCAD output channels.
-
-## Model sources
-
-- [PNNL enhanced IEEE 39-bus test system](https://github.com/pnnltestsystem/Enhanced-IEEE-39-Bus-System-with-Inverter-based-Resources-on-Multi-Time-Scale-Platforms)
-- [Data-center RMS model and paper benchmarks, pinned implementation](https://github.com/xingyuz-phd/Data-Center-Analytical-Dynamic-Model/tree/4fd66189ea509b49667f3f82807ea767edfe7d59/RMS)
-- [DC-EMT v1 and the Bus 18 site](https://github.com/xingyuz-phd/Generic-EMT-Modeling-of-Data-Center-Load)
+The tests compare the feeder voltage to an analytic solution, integrate coupled windings with a non-diagonal inductance matrix, and check independent relay operation in a two-site system. The 39-bus regressions compare the assembled DAE against the earlier Modified Euler implementation. [MATLAB regression workflow](.github/workflows/matlab.yml)
