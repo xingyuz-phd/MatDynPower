@@ -53,6 +53,16 @@ function r = simulate(model,times,options)
             'MaxStep',min(maxStep,stop-first));
         if ~isempty(mapping), opts=odeset(opts,'Events',@rootsAt); end
         sol=ode15s(@rightHand,[first stop],zstart,opts);
+        % A stiff, nearly stationary segment can exhaust the NDF step-size
+        % controller before its next scheduled switch. Retry once from exactly
+        % the same consistent state, with smaller steps and order at most two.
+        % A located relay crossing is a successful segment boundary.
+        located=isfield(sol,'xe') && ~isempty(sol.xe);
+        if ~located && sol.x(end)<stop-tol(stop)
+            cap=min(maxStep,stop-first)/3;
+            retryOpts=odeset(opts,'MaxStep',cap,'InitialStep',cap/4,'MaxOrder',2);
+            sol=ode15s(@rightHand,[first stop],zstart,retryOpts);
+        end
         ids=[]; at=stop;
         if isfield(sol,'xe') && ~isempty(sol.xe)
             at=sol.xe(1);
