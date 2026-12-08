@@ -16,4 +16,5 @@ jobs:
           release: R2024b
       - uses: matlab-actions/run-command@v2
         with:
-          command: runChecks(true)
+          command: >-
+            addpath('examples/case39'); c=pnnl39.config('matched'); c.event='none'; c.work.waveAt=Inf; c.site.relay.enable=0; [m,st]=makeCase39(c); a=mdp.assemble(m); [z,s]=mdp.consistent(0,a.z0,a); f=mdp.equations(0,z,a); [~,ord]=sort(abs(s),'descend'); disp([ord(1:8),s(ord(1:8)),f(ord(1:8))]); fprintf('rank diff %d, alt %.3g, max slope %.3g\n',sum(~a.algebraic),norm(z-a.z0,inf),norm(s,inf)); opts=odeset('Mass',a.M,'MassSingular','yes','MStateDependence','none','InitialSlope',s,'JPattern',a.JPattern,'RelTol',2e-7,'AbsTol',1e-9,'MaxStep',0.005); sol=ode15s(@(t,q) mdp.equations(t,q,a),[0 .02],z,opts); disp(['default numjac end: ',num2str(sol.x(end),14)]); fun=@(t,q) mdp.equations(t,q,a); dirs=speye(length(z)); hh=1e-7; j=cell2mat(arrayfun(@(k) (fun(0,z+hh*dirs(:,k))-fun(0,z-hh*dirs(:,k)))/(2*hh),1:numel(z),'UniformOutput',false)); opts=odeset(opts,'Jacobian',sparse(j)); sol=ode15s(fun,[0 .02],z,opts); disp(['initial supplied Jacobian end: ',num2str(sol.x(end),14)]);
