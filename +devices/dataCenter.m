@@ -1,9 +1,22 @@
 function d = dataCenter(name,bus,x0,p,siteMVA,systemMVA,work,relay,modeSchedule)
-%DATACENTER Balanced UPS/PSU computing branch with an RMS current port.
-% Local descriptor variables 1:9 are the four energies and five PI states.
-% Variables 10:11 are the grid-aligned AFE current and the bypass conductance
-% on the device base. Their algebraic equations close the terminal current
-% and energy balances simultaneously with network KCL.
+%DATACENTER Balanced UPS/PSU computing-load descriptor model.
+% model = devices.dataCenter() supplies the operating-point, parameter and
+% equation functions. model.fromOperatingPoint(name,bus,V0,p,siteMVA, ...
+% systemMVA,work) constructs a device at the online equilibrium.
+% The explicit-state constructor accepts the nine physical states from a
+% known operating point. The port variables are on the computing-load base.
+    if nargin==0
+        d.parameters=@parameters;
+        d.initial=@initialStates;
+        d.fromOperatingPoint=@fromOperatingPoint;
+        d.massMatrix=@buildMassMatrix;
+        d.dae=@equations;
+        d.stateRates=@stateRates;
+        d.workload=@workload;
+        d.mode=@initialMode;
+        d.supervisor=@sampledSupervisor;
+        return
+    end
     if nargin<8, relay=[]; end
     if nargin<9, modeSchedule=[]; end
     validateattributes(siteMVA,{'numeric'},{'scalar','real','finite','positive'});
@@ -13,15 +26,14 @@ function d = dataCenter(name,bus,x0,p,siteMVA,systemMVA,work,relay,modeSchedule)
             any(diff(modeSchedule(:,1))<=0) || any(~ismember(modeSchedule(:,2),0:2)))
         error('devices:ModeSchedule','Use increasing [time,code] rows with mode code 0, 1, or 2.');
     end
-    m=dc.mode(); x0=x0(:);
-    [~,initial]=dc.evaluate(0,x0,p,1,work.start,m);
+    m=initialMode(); x0=x0(:);
+    % Port PI commands depend on the physical states, independent of terminal voltage.
+    [~,initial]=powerBalances(0,x0,p,1,work.start,m);
     d.name=char(name); d.bus=bus;
     d.x0=[x0;initial.activeCurrent;initial.conductance];
     d.variableNames={'Eafe','Evsi','Epfc','Ebuck','xiAFE','xiBat','xiVSI', ...
         'xiPFC','xiBuck','iAFE','gBypass'};
-    d.alg=[false(9,1);true(2,1)];
-    % With E in per unit on Sbase/omegaBase, (1/omegaBase)*E' is power pu.
-    d.M=spdiags([ones(4,1)/p.wb;ones(5,1);0;0],0,11,11);
+    [d.M,d.alg]=buildMassMatrix(p);
     d.context=struct('p',p,'siteMVA',siteMVA,'systemMVA',systemMVA, ...
         'work',work,'relay',relay,'schedule',modeSchedule,'mode',m, ...
         'relayEnabled',false,'requested',false);
@@ -31,14 +43,149 @@ function d = dataCenter(name,bus,x0,p,siteMVA,systemMVA,work,relay,modeSchedule)
     d.settle=@settle;
 end
 
+function d = fromOperatingPoint(name,bus,V0,p,siteMVA,systemMVA,work,relay,modeSchedule)
+% Start the online UPS at the solved positive-sequence terminal phasor.
+% Enforce the steady DAE with the same t=0 workload used during simulation.
+    if nargin<8, relay=[]; end
+    if nargin<9, modeSchedule=[]; end
+    validateattributes(V0,{'numeric'},{'scalar','finite','nonzero'});
+    u=workload(0,work);
+    x0=initialStates(p,abs(V0),u);
+    d=devices.dataCenter(name,bus,x0,p,siteMVA,systemMVA,work,relay,modeSchedule);
+    f=equations(0,d.x0,V0,d.context);
+    if any(~isfinite(f)) || norm(f,inf)>1e-9*(1+abs(u))
+        error('devices:DataCenterInitial','Online operating point does not satisfy the device DAE.');
+    end
+end
+
+function x = initialStates(p,v,u)
+% Online equilibrium at the solved terminal voltage and local PSU workload.
+    validateattributes(v,{'numeric'},{'real','finite','scalar','positive'});
+    validateattributes(u,{'numeric'},{'real','finite','scalar','nonnegative'});
+    % At the regulated voltages, the buck and PFC energy balances yield G.
+    % Inverter losses fix its DC demand, and the AFE balance fixes iAFE.
+    % Select the low-current root in both quadratic equations.
+    chip = p.alpha*u;
+    d = 1 - 12*p.Rpfc*chip;
+    if d < 0, error('dc:PFC','Requested workload exceeds the PFC equilibrium limit.'); end
+    G = 6*chip/(1 + sqrt(d));
+    pInput = G + p.Rvsi*(G^2 + p.C(2)^2);
+    d = v^2 - 4*p.Rafe*pInput;
+    if d < 0, error('dc:AFE','No online equilibrium at the requested terminal voltage.'); end
+    iAFE = 2*pInput/(v + sqrt(d));
+    x = [p.C/2; [iAFE;0;G;G;chip]./p.ki];
+end
+
+function [M,isAlgebraic] = buildMassMatrix(p)
+% The per-unit energy base is Sbase/omegaBase, so E'/omegaBase is power.
+% Four energy balances, five PI integrals, then two algebraic port equations.
+    isAlgebraic=[false(9,1);true(2,1)];
+    M=spdiags([ones(4,1)/p.wb;ones(5,1);0;0],0,11,11);
+end
+
 function [f,current] = equations(t,x,v,c)
+% Local rows of M*xdot=f. Current is positive into the network on system base.
     vm=abs(v(1));
-    u=dc.workload(t,c.work);
-    [rate,a]=dc.evaluate(t,x(1:9),c.p,vm,u,c.mode,x(10:11));
-    f=[rate(1:4)/c.p.wb;rate(5:9);a.activeCurrent-x(10);a.conductance-x(11)];
+    u=workload(t,c.work);
+    [rhs,a]=powerBalances(t,x(1:9),c.p,vm,u,c.mode,x(10:11));
+    f=[rhs;a.activeCurrent-x(10);a.conductance-x(11)];
     % The aligned-current angle is undefined at a zero phasor; a linear
     % continuation in the last 1e-8 pu keeps network trial states finite.
     current=-(c.siteMVA/c.systemMVA)*(x(10)*v(1)/max(vm,1e-8)+x(11)*v(1));
+end
+
+function [rhs,a] = powerBalances(t,x,p,v,u,m,algebraicPort)
+% Reduced balanced three-phase RMS model from DC_RMS_Normal / DC_RMS_Bypass.
+% Four energies, followed by AFE, battery, VSI, PFC and buck PI integrals.
+    volts = sqrt(max(2*x(1:4)./p.C,1e-8));
+    e = 1-volts([1;1;2;3;4]);
+    cmd = p.kp.*e + p.ki.*x(5:9);
+    sr = ~strcmp(m.name,'backup');
+    si = ~strcmp(m.name,'bypass');
+    bp = ~si;
+    mb = ~sr;
+    switch m.name
+        case 'backup'
+            ib = -cmd(2);
+        case 'recovery'
+            ib = min(0,m.ibat0+p.ramp*(t-m.time));
+        case {'online','bypass'}
+            ib = 0;
+        otherwise
+            error('dc:Mode','Unknown operating mode %s.',m.name);
+    end
+    ia = sr*cmd(1);
+    id = si*cmd(3);
+    iq = si*p.C(2)*volts(2);
+    G = cmd(4);
+    iL = cmd(5);
+    % Standalone evaluations eliminate the two port equations. A descriptor
+    % solve supplies their unknowns and uses the same power-balance equations.
+    iaCommand = ia;
+    bypassCommand = bp*G;
+    bypassG = bypassCommand;
+    if nargin>=7
+        ia = algebraicPort(1);
+        bypassG = algebraicPort(2);
+    end
+    pPsu = si*volts(2)^2*G + v^2*bypassG;         % all three phases
+    pEq = pPsu/3*(1-p.Rpfc*G);                    % one PFC phase
+    pVsiAC = volts(2)*id;
+    pVsiDC = pVsiAC + p.Rvsi*(id^2+iq^2);
+    pAFE = v*ia-p.Rafe*ia^2;
+    pBat = p.vBat*ib;
+    pBuckIn = volts(4)*iL;
+    pChip = volts(4)^2*p.alpha*u;
+    rhs = [pAFE-pVsiDC-pBat; pVsiAC-si*pPsu; pEq-pBuckIn; pBuckIn-pChip;
+          [sr;mb;si;1;1].*e];
+    a.activeCurrent = iaCommand;  % aligned with terminal voltage, site-base pu
+    a.conductance = bypassCommand;  % extra bypass admittance, site-base pu
+    a.pGrid = v*ia+v^2*bypassG;
+    a.iBat = ib;
+    a.volts = volts;
+    a.pChip = 3*pChip;
+    a.pBattery = pBat;
+end
+
+function [dx,a] = stateRates(t,x,p,v,u,m,varargin)
+% Rate form of the same nine dynamic equations for standalone studies.
+    [dx,a]=powerBalances(t,x,p,v,u,m,varargin{:});
+    dx(1:4)=p.wb*dx(1:4);
+end
+
+function p = parameters(f0)
+% Paper's balanced single-UPS aggregate, with PSU states on a per-phase base.
+    p.wb = 2*pi*f0;
+    p.paperMVA = 30*1.5;
+    p.alpha = 10*0.05/1.5;
+    p.C = [10; 1; 10*p.alpha; 2.5*p.alpha]; % AFE, VSI, PFC, buck
+    p.Rafe = 0.003;
+    p.Rvsi = 0.003;
+    p.Rpfc = 0.003/p.alpha;
+    p.vBat = 1;
+    p.ramp = 0.5; % recovery of discharge current, pu/s
+    w = 2*pi*[20;20;100;10;20]; % AFE, battery, VSI, PFC, buck controllers
+    zeta = [0.707;1;1;1;1];
+    c = p.C([1;1;2;3;4]);
+    p.kp = 2*zeta.*w.*c/p.wb;
+    p.ki = w.^2.*c/p.wb;
+end
+
+function u = workload(t,w)
+% Local PSU power command. Duty is the high-level fraction; mean stays at base.
+    ramp = min(max((t-w.rampAt)/w.rampTime,0),1);
+    u = w.start+(w.base-w.start)*ramp;
+    tau = t-w.waveAt;
+    if tau>=0.001
+        low = cos(2*pi*w.frequency*tau)>cos(pi*(1-w.duty));
+        u = u+2*w.amplitude*((1-w.duty)-double(low));
+    end
+end
+
+function m = initialMode()
+% Relay memory is updated only at accepted network time levels.
+    m = struct('name','online','time',0,'ibat0',0,'abnormalSince',NaN, ...
+        'requestSince',NaN,'normalSince',NaN,'lastSchedule',0);
 end
 
 function [g,direction] = guards(t,~,v,c)
@@ -116,18 +263,61 @@ function [x,c] = transition(k,t,x,v,c)
 end
 
 function [x,c] = switchMode(t,x,v,c,target)
-    old=c.mode.name;
+    [c.mode,x]=enterMode(t,abs(v(1)),x,c.p,c.mode,target);
+end
+
+function [m,x] = sampledSupervisor(t,v,x,p,m,r,schedule)
+% Combine the EMT time-voltage envelope with the paper's UPS transition resets.
+% An explicit mode schedule overrides automatic trips for controlled experiments.
+    target = m.name;
+    if ~isempty(schedule)
+        k = find(schedule(:,1)<=t+1e-10,1,'last');
+        if ~isempty(k) && k>m.lastSchedule
+            names = {'online','backup','bypass'};
+            target = names{schedule(k,2)+1}; m.lastSchedule = k;
+        end
+    else
+        outside = v<r.band(1) || v>r.band(2);
+        if outside && isnan(m.abnormalSince), m.abnormalSince=t; end
+        if ~outside, m.abnormalSince=NaN; end
+        tau=0;
+        if outside, tau=t-m.abnormalSince; end
+        low = envelope(r.low,min(tau,1.0));
+        high = envelope(r.high,min(tau,1.5));
+        request = t>=r.enable && (v<low || v>high);
+        if request
+            m.normalSince=NaN;
+            if isnan(m.requestSince), m.requestSince=t; end
+            if t-m.requestSince>=r.delay-1e-10, target='backup'; end
+        else
+            m.requestSince=NaN;
+            if strcmp(m.name,'backup')
+                if isnan(m.normalSince), m.normalSince=t; end
+                if t-m.normalSince>=r.reconnect-1e-10, target='online'; end
+            end
+        end
+    end
+    if strcmp(target,'recovery') && strcmp(m.name,'recovery') && ...
+            m.ibat0+p.ramp*(t-m.time)>=0
+        target='online';
+    end
+    [m,x]=enterMode(t,v,x,p,m,target);
+end
+
+function [m,x] = enterMode(t,v,x,p,m,target)
+% Contactor transitions preserve capacitor energies and reset the relevant PIs.
+    old=m.name;
     if strcmp(target,'online') && strcmp(old,'backup'), target='recovery'; end
     if strcmp(old,target), return; end
     if strcmp(target,'recovery')
-        [~,a]=dc.evaluate(t,x(1:9),c.p,abs(v(1)),0,c.mode);
-        c.mode.ibat0=a.iBat;
+        [~,a]=powerBalances(t,x(1:9),p,v,0,m);
+        m.ibat0=a.iBat;
         x(5)=0;
     end
     if strcmp(old,'backup'), x(6)=0; end
     if strcmp(target,'backup'), x(5)=0; end
     if strcmp(old,'bypass') || strcmp(target,'bypass'), x(7)=0; end
-    c.mode.name=target; c.mode.time=t;
+    m.name=target; m.time=t;
 end
 
 function y = envelope(table,t)

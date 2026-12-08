@@ -35,11 +35,12 @@ spy(a.JPattern)                % coupling between equations and unknowns
 | --- | --- |
 | [+mdp](+mdp) | System assembly, residual evaluation, consistent initialization and time integration |
 | [+devices](+devices) | Voltage source, passive admittance, line or transformer, synchronous generating unit, and UPS-supplied computing load |
-| [+sgen](+sgen) and [+dc](+dc) | Constitutive equations and controllers used by the generating-unit and computing-load components |
 | [+psio](+psio) and [+psnet](+psnet) | PSS/E data readers, steady-state network construction and Newton power flow |
 | [Two-bus feeder](examples/twoBus) | Minimal worked example with a local differential state, algebraic port currents and a switch |
 | [PNNL New England 39-bus study](examples/case39) | Imported network, ten generating units, optional data center, disturbances, and comparison with the original MATLAB implementation |
 | [Tests](tests) | Analytic solutions, multiport connections, non-diagonal mass matrices, relay events and multiple data centers |
+
+Each device type has one MATLAB function file in `+devices`. To change a dynamic model, edit its DAE, steady-state initialization and local mass matrix together in [synchronousMachine.m](+devices/synchronousMachine.m) or [dataCenter.m](+devices/dataCenter.m). Calling either function without arguments returns its model definition. Use `definition.fromOperatingPoint(...)` to initialize an instance from a solved terminal operating point.
 
 The current solver supports real, constant local mass matrices with an invertible differential block and separate index-1 algebraic rows. Dynamic devices exchange balanced complex current and voltage phasors. The synchronous machine, exciter and governor currently form one generating-unit component; the UPS and PSU form one computing-load component. Their internal variables remain accessible. [Device interface and assembly equations](docs/descriptor-interface.md)
 

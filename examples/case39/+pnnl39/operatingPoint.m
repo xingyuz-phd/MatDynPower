@@ -1,5 +1,9 @@
 function s = operatingPoint(c)
 % Solve the example's operating point for both descriptor and reference runs.
+    computingModel = devices.dataCenter();
+    machineModel = devices.synchronousMachine();
+    s.computingModel = computingModel;
+    s.machineModel = machineModel;
     [net,dyn] = psio.readCase(c.raw,c.dyr);
     nb = numel(net.busIDs);
     Y = psnet.admittance(nb,net.branches,net.xfmrs);
@@ -8,7 +12,7 @@ function s = operatingPoint(c)
     s.Ynetwork = Y;
     s.enabled = ~strcmp(c.name,'baseline');
     s.k = find(net.busIDs==c.site.bus,1);
-    s.data = dc.parameters(net.f0);
+    s.data = computingModel.parameters(net.f0);
     s.siteMVA=0; s.auxY=0; s.xdc=[];
     s.originalMVA=0; s.replacedMW=0;
     if s.enabled
@@ -17,17 +21,17 @@ function s = operatingPoint(c)
         if numel(rows)~=1, error('case39:Site','Expected exactly one matching in-service RAW load.'); end
         idx=rows(1); load0=net.loads(idx);
         s.originalMVA=complex(load0.pl,load0.ql);
-        vr=abs(V0(k)); md=dc.mode(); p=s.data; u0=c.work.start;
+        vr=abs(V0(k)); md=computingModel.mode(); p=s.data; u0=c.work.start;
         s.auxY=complex(c.site.staticMW,-c.site.staticMvar)/(net.sbase*vr^2);
         switch c.name
             case 'matched'
-                [~,a]=dc.evaluate(0,dc.initial(p,vr,u0),p,vr,u0,md);
+                [~,a]=computingModel.stateRates(0,computingModel.initial(p,vr,u0),p,vr,u0,md);
                 s.siteMVA=(load0.pl-c.site.staticMW)/a.pGrid;
                 if abs(c.site.staticMvar-load0.ql)>1e-8
                     error('case39:MatchedQ','Matched case requires the original reactive demand.');
                 end
             case 'emt'
-                [~,a]=dc.evaluate(0,dc.initial(p,vr,1),p,vr,1,md);
+                [~,a]=computingModel.stateRates(0,computingModel.initial(p,vr,1),p,vr,1,md);
                 s.siteMVA=(c.site.fullMW-c.site.staticMW)/a.pGrid;
             case 'nameplate'
                 s.siteMVA=c.site.nameplateMVA;
@@ -36,7 +40,7 @@ function s = operatingPoint(c)
         % Outer iteration makes the PF demand agree with the solved RMS equilibrium.
         v=vr;
         for it=1:30
-            z=dc.initial(p,v,u0); [~,a]=dc.evaluate(0,z,p,v,u0,md);
+            z=computingModel.initial(p,v,u0); [~,a]=computingModel.stateRates(0,z,p,v,u0,md);
             aux=conj(s.auxY)*v^2*net.sbase;
             net.loads(idx).pl=s.siteMVA*a.pGrid+real(aux);
             net.loads(idx).ql=imag(aux);
@@ -46,11 +50,11 @@ function s = operatingPoint(c)
             if deltaV<2e-12, break; end
         end
         if deltaV>=2e-12, error('case39:SitePF','Site/PF initialization did not converge.'); end
-        s.xdc=dc.initial(p,abs(V0(k)),u0);
+        s.xdc=computingModel.initial(p,abs(V0(k)),u0);
         s.replacedMW=net.loads(idx).pl;
     end
     [pAll,qAll]=psnet.staticLoads(net);
-    [s.x0,s.sys]=sgen.initialize(net,dyn,V0,S0,pAll,qAll,2*pi*net.f0);
+    [s.x0,s.sys]=machineModel.initialize(net,dyn,V0,S0,pAll,qAll,2*pi*net.f0);
     pStatic=pAll; qStatic=qAll;
     if s.enabled
         % Only the selected record is removed; other IDs at this bus remain.

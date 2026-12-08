@@ -59,8 +59,8 @@ plot(r.t, r.site.P)               % positive MW = site consumption
 | [data](data) | Supplied PSS/E v34 RAW network and DYR device parameters |
 | [+psio](../../+psio) | RAW/DYR parsing, supported device records and external bus numbers |
 | [+psnet](../../+psnet) and [+case39legacy](+case39legacy) | Y-bus, Newton power flow, load conversion, generator Norton equivalent, fault stamps and coupled network solution |
-| [+sgen](../../+sgen) | GENROU machine, IEEET1 exciter, HYGOV/TGOV1 governors, initialization and state limits |
-| [+dc](../../+dc) | Paper parameters, nine-state dynamics, equilibrium, workload and UPS supervisory logic |
+| [Synchronous generating unit](../../+devices/synchronousMachine.m) | GENROU machine, IEEET1 exciter, HYGOV/TGOV1 governors, initialization and state limits |
+| [Data center](../../+devices/dataCenter.m) | Paper parameters, nine-state dynamics, equilibrium, workload and UPS supervisory logic |
 | [Reference integrator](+case39legacy/simulateReference.m) | Event handling, coupled predictor/corrector, and output channels |
 | [Numerical checks](+case39legacy/numericalChecks.m) | Numerical acceptance tests for the supplied dataset, paper model and network coupling |
 | [reference](reference) | Original single-file MATLAB program supplied with this project |

@@ -25,7 +25,7 @@ function out = simulateReference(cfg)
         end
     end
     s=case39legacy.initialize(cfg); sys=s.sys; net=s.net;
-    on=true(sys.ng,1); x=s.x0; z=s.xdc; m=dc.mode(); ts=case39legacy.timeGrid(cfg,s.enabled);
+    on=true(sys.ng,1); x=s.x0; z=s.xdc; m=s.computingModel.mode(); ts=case39legacy.timeGrid(cfg,s.enabled);
     fb=find(net.busIDs==cfg.faultBus,1); trip=find(net.busIDs(sys.genBus)==cfg.tripBus,1);
     if strcmp(cfg.event,'fault') && isempty(fb), error('case39:Bus','Fault bus missing.'); end
     if strcmp(cfg.event,'trip') && isempty(trip), error('case39:Bus','Trip generator missing.'); end
@@ -61,11 +61,11 @@ function out = simulateReference(cfg)
             end
         end
         u=cfg.work.start;
-        if s.enabled, u=dc.workload(t+1e-11,cfg.work); end
+        if s.enabled, u=s.computingModel.workload(t+1e-11,cfg.work); end
         a=case39legacy.stage(t,x,z,m,u,s,on,fac,h);
         if s.enabled
             old=m.name;
-            [m,z]=dc.supervisor(t,abs(a.V(s.k)),z,s.data,m,cfg.site.relay,cfg.site.modeSchedule);
+            [m,z]=s.computingModel.supervisor(t,abs(a.V(s.k)),z,s.data,m,cfg.site.relay,cfg.site.modeSchedule);
             if ~strcmp(old,m.name)
                 a=case39legacy.stage(t,x,z,m,u,s,on,fac,h); changed=true;
                 out.eventLog(end+1,:)={t,m.name};
@@ -89,11 +89,11 @@ function out = simulateReference(cfg)
         if j==n, break; end
         dt=ts(j+1)-t;
         if ~s.enabled, dt=cfg.dt; end
-        xp=sgen.limit(x+dt*a.dx,a.V,sys,on); zp=z+dt*a.dz;
+        xp=s.machineModel.limit(x+dt*a.dx,a.V,sys,on); zp=z+dt*a.dz;
         up=u;
-        if s.enabled, up=dc.workload(ts(j+1)-min(dt/4,1e-10),cfg.work); end
+        if s.enabled, up=s.computingModel.workload(ts(j+1)-min(dt/4,1e-10),cfg.work); end
         b=case39legacy.stage(ts(j+1),xp,zp,m,up,s,on,fac,h);
-        x=sgen.limit(x+0.5*dt*(a.dx+b.dx),b.V,sys,on);
+        x=s.machineModel.limit(x+0.5*dt*(a.dx+b.dx),b.V,sys,on);
         z=z+0.5*dt*(a.dz+b.dz);
         out.maxPortResidual=max(out.maxPortResidual,b.res);
         if any(~isfinite(x(:))) || (s.enabled && (any(~isfinite(z)) || any(z(1:4)<=0)))

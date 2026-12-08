@@ -5,6 +5,7 @@ function runChecks(fullStudy)
     addpath(fullfile(root,'tests'),fullfile(root,'examples','twoBus'), ...
         fullfile(root,'examples','case39'));
     checkDescriptor();
+    checkDeviceDefinitions();
     checkMultipleSites();
     checkDescriptor39(fullStudy);
     case39legacy.numericalChecks(fullStudy);

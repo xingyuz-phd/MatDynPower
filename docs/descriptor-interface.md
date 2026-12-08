@@ -31,6 +31,31 @@ The global residual is `mdp.residual(t,z,zdot,a)` with `a=mdp.assemble(model)`. 
 
 For example, a load conductance with time constant `T` can use the local vector `[g; iReal; iImag]` and `M=diag([T,0,0])`. The first row gives `T*dg/dt = gRef-g`. The next two rows equate the load current to `g*V`. The port returns `-complex(iReal,iImag)`. An admittance with an explicit current law can instead use empty local variables and return its current directly. [Executable implementation](../examples/twoBus/makeTwoBus.m)
 
+## Maintaining a device
+
+A dynamic device lives in one MATLAB function file under `+devices`. The public function constructs an instance. Its local functions implement the DAE right-hand side and port current, solve for a steady operating point, and build the physical mass matrix and algebraic-row mask. Keep new state variables in the same order in all three functions and in `variableNames`. The global assembler inserts the returned `M` and adds network KCL.
+
+| Device file | Operating point supplied by the study | Initialization |
+| --- | --- | --- |
+| [Synchronous generating unit](../+devices/synchronousMachine.m) | Terminal voltage phasor and injected complex power on the network base, machine and control parameters | Compute stator currents, rotor angle, internal voltages, governor and exciter setpoints. Check the DAE and the terminal power at that point. |
+| [Data center](../+devices/dataCenter.m) | Terminal voltage phasor, initial workload profile, device and network MVA bases | Solve the online converter power balance and PI equilibria, then initialize the grid-facing current and bypass conductance. |
+
+For example, initialize a computing branch drawing a steady workload of 0.8 pu:
+
+```matlab
+def = devices.dataCenter();
+p = def.parameters(60);
+work = struct('start',0.8,'base',0.8,'rampAt',0,'rampTime',1, ...
+    'waveAt',Inf,'amplitude',0,'frequency',1,'duty',0.5);
+V0 = 1.02*exp(-0.08i);
+d = def.fromOperatingPoint('Computing load',18,V0,p,45,100,work);
+[f0,I0] = d.evaluate(0,d.x0,V0,d.context);
+norm(f0,inf)              % Local steady-state DAE residual
+S0_MVA = 100*V0*conj(I0); % Injection on the 100 MVA system base
+```
+
+For a generating unit, use `def = devices.synchronousMachine()` and `d = def.fromOperatingPoint(name,bus,V0,S0,unit,base)`. Here `S0` is injected complex power in per unit on `base.sbase` (MVA), `base.f0` is in Hz, and `unit` supplies the machine MVA rating and DYR coefficient vectors. After adding the initialized devices to a network, the system-level consistency solve checks their coupling through the bus voltages.
+
 ## Connecting a case
 
 Set `model.busIDs`, `model.Y`, `model.V0` and `model.devices` (a cell array). `model.Y` can be zero if the component list represents the entire network. Provide the network reference and a physically consistent operating point for the study. Initialization holds the differential values fixed and solves for local algebraic quantities and bus voltages. A steady-state start additionally requires zero differential residuals.

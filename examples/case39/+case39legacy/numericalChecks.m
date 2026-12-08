@@ -18,23 +18,24 @@ function numericalChecks(fullStudy)
     closeTo(r.site.P,158,1e-6); closeTo(r.site.Q,30,1e-6);
     assert(max(max(abs(r.V-r.initial.V.')))<1e-8);
     % Isolated paper model, stiff 1.0308265553 pu source, 0.8 -> 1.0 workload.
-    p=dc.parameters(60); m=dc.mode(); z=dc.initial(p,v0,0.8); dt=0.0005;
+    computingModel=devices.dataCenter();
+    p=computingModel.parameters(60); m=computingModel.mode(); z=computingModel.initial(p,v0,0.8); dt=0.0005;
     for j=1:40
-        t=(j-1)*dt; d1=dc.evaluate(t,z,p,v0,1,m);
-        d2=dc.evaluate(t+dt,z+dt*d1,p,v0,1,m); z=z+dt*(d1+d2)/2;
+        t=(j-1)*dt; d1=computingModel.stateRates(t,z,p,v0,1,m);
+        d2=computingModel.stateRates(t+dt,z+dt*d1,p,v0,1,m); z=z+dt*(d1+d2)/2;
     end
-    [~,a]=dc.evaluate(0.02,z,p,v0,1,m);
+    [~,a]=computingModel.stateRates(0.02,z,p,v0,1,m);
     closeTo(r.initial.siteMVA*a.pGrid,136.0144452885,2e-6);
     closeTo(a.volts([1 3 4]),[0.993501842203;0.949851103374;0.960310256658],1e-9);
-    w=c.work; closeTo(dc.workload(20.15,w),0.24,1e-12); closeTo(dc.workload(20.50,w),1.04,1e-12);
+    w=c.work; closeTo(computingModel.workload(20.15,w),0.24,1e-12); closeTo(computingModel.workload(20.50,w),1.04,1e-12);
     % Fault driven by solved network voltage. Shortened timers for this check.
     c.event='fault'; c.on=0.020; c.off=0.070; c.stop=0.16; c.site.relay.enable=0;
     c.site.relay.delay=0.008; c.site.relay.reconnect=0.03;
     r=case39legacy.simulateReference(c); on=r.site.mode==1;
     assert(any(on) && any(r.site.mode==3)); closeTo(r.site.itMW(on),0,1e-9);
     assert(r.maxPortResidual<1e-10 && all(isfinite(r.V(:))));
-    mb=dc.mode(); mb.name='backup'; z=dc.initial(p,v0,0.8); z(6)=0.1;
-    [mb,z]=dc.supervisor(1,v0,z,p,mb,c.site.relay,[1 2]);
+    mb=computingModel.mode(); mb.name='backup'; z=computingModel.initial(p,v0,0.8); z(6)=0.1;
+    [mb,z]=computingModel.supervisor(1,v0,z,p,mb,c.site.relay,[1 2]);
     assert(strcmp(mb.name,'bypass') && z(6)==0);
     % Exercise direct bypass admittance and scheduled return with active machines.
     c.event='none'; c.site.modeSchedule=[0.01 2; 0.03 0]; c.stop=0.05;

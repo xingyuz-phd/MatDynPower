@@ -12,6 +12,7 @@ function r=channels(r,s)
         r.f(:,k)=s.baseHz*(1+d.x(:,2));
     end
     if isempty(s.siteIndex), return; end
+    computingModel=devices.dataCenter();
     it=r.devices{s.siteIndex}; aux=r.devices{s.auxIndex};
     v=r.V(:,r.busIDs==s.config.site.bus);
     powerIT=-s.systemMVA*v.*conj(it.current(:,1));
@@ -22,8 +23,8 @@ function r=channels(r,s)
     names={'online','backup','bypass','recovery'};
     for j=1:n
         ctx=it.context{j}; t=r.t(j);
-        u=dc.workload(t+1e-11,s.config.work);
-        [~,a]=dc.evaluate(t,it.x(j,1:9).',ctx.p,abs(v(j)),u,ctx.mode);
+        u=computingModel.workload(t+1e-11,s.config.work);
+        [~,a]=computingModel.stateRates(t,it.x(j,1:9).',ctx.p,abs(v(j)),u,ctx.mode);
         r.site.mode(j)=find(strcmp(ctx.mode.name,names))-1;
         r.site.chipMW(j)=s.siteMVA*a.pChip;
         r.site.volts(j,:)=a.volts.'; r.site.work(j)=u;

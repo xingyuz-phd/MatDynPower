@@ -5,12 +5,12 @@ function a = stage(t,x,z,m,u,s,on,fac,h)
     if s.enabled
         % The grid-facing current and bypass conductance depend on x and mode
         % only. Its voltage-dependent power is evaluated after the KCL solve.
-        [~,port]=dc.evaluate(t,z,s.data,1,u,m);
+        [~,port]=s.computingModel.stateRates(t,z,s.data,1,u,m);
         scale=s.siteMVA/s.net.sbase;
         port.activeCurrent=scale*port.activeCurrent;
         port.conductance=scale*port.conductance;
         [a.V,~,a.res]=case39legacy.siteVoltage(a.V,h,s.k,port);
-        [a.dz,a.dc]=dc.evaluate(t,z,s.data,abs(a.V(s.k)),u,m);
+        [a.dz,a.dc]=s.computingModel.stateRates(t,z,s.data,abs(a.V(s.k)),u,m);
     end
-    [a.dx,a.pg,a.qg]=sgen.derivatives(x,a.V,ed,eq,s.sys,on);
+    [a.dx,a.pg,a.qg]=s.machineModel.derivatives(x,a.V,ed,eq,s.sys,on);
 end
