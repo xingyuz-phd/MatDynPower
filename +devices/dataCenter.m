@@ -38,9 +38,12 @@ function d = dataCenter(name,bus,x0,p,siteMVA,systemMVA,work,relay,modeSchedule)
         'work',work,'relay',relay,'schedule',modeSchedule,'mode',m, ...
         'relayEnabled',false,'requested',false);
     d.evaluate=@equations;
-    d.guards=@guards;
-    d.transition=@transition;
-    d.settle=@settle;
+    % With no relay or schedule the initialized online mode is fixed.
+    if ~isempty(relay) || ~isempty(modeSchedule)
+        d.guards=@guards;
+        d.transition=@transition;
+        d.settle=@settle;
+    end
 end
 
 function d = fromOperatingPoint(name,bus,V0,p,siteMVA,systemMVA,work,relay,modeSchedule)
@@ -276,7 +279,7 @@ function [m,x] = sampledSupervisor(t,v,x,p,m,r,schedule)
             names = {'online','backup','bypass'};
             target = names{schedule(k,2)+1}; m.lastSchedule = k;
         end
-    else
+    elseif ~isempty(r)
         outside = v<r.band(1) || v>r.band(2);
         if outside && isnan(m.abnormalSince), m.abnormalSince=t; end
         if ~outside, m.abnormalSince=NaN; end

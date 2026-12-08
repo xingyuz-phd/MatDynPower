@@ -4,6 +4,8 @@ function dyn = readDyr(filename, gens)
         error('Cannot open DYR file: %s', filename);
     end
     genBuses = [gens.i];
+    hasIds = isfield(gens,'id');
+    if hasIds, genIds = {gens.id}; end
     ng = numel(gens);
 
     dyn.genrou  = zeros(ng, 14);
@@ -27,7 +29,12 @@ function dyn = readDyr(filename, gens)
         for m = 4:numel(toks)
             vals(m - 3) = str2double(toks{m});
         end
-        gIdx = find(genBuses == bus, 1);
+        matches = genBuses == bus;
+        if hasIds
+            unitId = strtrim(strrep(toks{3}, '''', ''));
+            matches = matches & strcmp(genIds,unitId);
+        end
+        gIdx = find(matches, 1);
         if isempty(gIdx), continue; end
 
         switch mdl

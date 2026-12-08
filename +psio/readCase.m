@@ -9,6 +9,9 @@ function [net,dyn] = readCase(raw,dyr)
     if numel(unique([net.gens.i]))~=numel(net.gens)
         error('io:GeneratorID','This DYR reader supports one generator per bus.');
     end
+    % The diagram uses equipment identities and external bus numbers. Keep
+    % those records before mapping the numerical network to matrix rows.
+    net.topology = struct('buses',net.buses,'branches',net.branches,'xfmrs',net.xfmrs);
     families = {'loads','gens','branches','xfmrs'};
     for k=1:numel(families)
         key = families{k}; rows = net.(key);

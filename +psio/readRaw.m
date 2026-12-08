@@ -44,10 +44,11 @@ function net = readRaw(filename)
     end
 
     % Buses
-    buses = repmat(struct('i',0,'basekv',0,'ide',1,'vm',1,'va',0), numel(sec.BUS), 1);
+    buses = repmat(struct('i',0,'name','','basekv',0,'ide',1,'vm',1,'va',0), numel(sec.BUS), 1);
     for k = 1:numel(sec.BUS)
         p = strsplit(sec.BUS{k}, ',');
         buses(k).i      = str2double(p{1});
+        buses(k).name   = strtrim(strrep(p{2}, '''', ''));
         buses(k).basekv = str2double(p{3});
         buses(k).ide    = str2double(p{4});
         buses(k).vm     = str2double(p{8});
@@ -67,10 +68,13 @@ function net = readRaw(filename)
     end
 
     % Generators
-    gens = repmat(struct('i',0,'pg',0,'qg',0,'vs',1,'mbase',100,'zr',0,'zx',0), numel(sec.GEN), 1);
+    gens = repmat(struct('i',0,'id','','pg',0,'qg',0,'vs',1,'mbase',100,'zr',0,'zx',0), numel(sec.GEN), 1);
+    inService = false(numel(sec.GEN),1);
     for k = 1:numel(sec.GEN)
         p = strsplit(sec.GEN{k}, ',');
+        inService(k)  = str2double(p{15}) == 1;
         gens(k).i     = str2double(p{1});
+        gens(k).id    = strtrim(strrep(p{2}, '''', ''));
         gens(k).pg    = str2double(p{3});
         gens(k).qg    = str2double(p{4});
         gens(k).vs    = str2double(p{7});
@@ -78,14 +82,16 @@ function net = readRaw(filename)
         gens(k).zr    = str2double(p{10});
         gens(k).zx    = str2double(p{11});
     end
+    gens = gens(inService);
 
     % Branches
-    branches = struct('i',{},'j',{},'r',{},'x',{},'b',{});
+    branches = struct('i',{},'j',{},'id',{},'r',{},'x',{},'b',{});
     for k = 1:numel(sec.BRANCH)
         p = strsplit(sec.BRANCH{k}, ',');
         if str2double(p{24}) == 1
             branches(end+1).i = str2double(p{1}); %#ok<AGROW>
             branches(end).j   = str2double(p{2});
+            branches(end).id  = strtrim(strrep(p{3}, '''', ''));
             branches(end).r   = str2double(p{4});
             branches(end).x   = str2double(p{5});
             branches(end).b   = str2double(p{6});
@@ -93,19 +99,22 @@ function net = readRaw(filename)
     end
 
     % 2-Winding Transformers (4 lines each)
-    xfmrs = struct('i',{},'j',{},'r',{},'x',{},'t1',{},'ang1',{},'t2',{});
+    xfmrs = struct('i',{},'j',{},'id',{},'r',{},'x',{},'t1',{},'ang1',{},'t2',{});
     idx = 1;
     while idx + 3 <= numel(sec.XFMR)
         p1 = strsplit(sec.XFMR{idx}, ',');
+        if str2double(p1{3}) ~= 0
+            error('io:Transformer','Three-winding RAW transformers require an equivalent two-winding representation.');
+        end
         p2 = strsplit(sec.XFMR{idx+1}, ',');
         p3 = strsplit(sec.XFMR{idx+2}, ',');
         p4 = strsplit(sec.XFMR{idx+3}, ',');
         idx = idx + 4;
         stat = str2double(p1{12});
-        busK = str2double(p1{3});
-        if stat == 1 && busK == 0
+        if stat == 1
             xfmrs(end+1).i  = str2double(p1{1}); %#ok<AGROW>
             xfmrs(end).j    = str2double(p1{2});
+            xfmrs(end).id   = strtrim(strrep(p1{4}, '''', ''));
             xfmrs(end).r    = str2double(p2{1});
             xfmrs(end).x    = str2double(p2{2});
             xfmrs(end).t1   = str2double(p3{1});
