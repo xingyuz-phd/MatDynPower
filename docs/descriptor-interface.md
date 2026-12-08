@@ -37,7 +37,7 @@ Set `model.busIDs`, `model.Y`, `model.V0` and `model.devices` (a cell array). `m
 
 Call `mdp.simulate(model,times,options)`. Options include scalar `RelTol`, `AbsTol` and `MaxStep`. A scheduled event supplies `time`, `name` and `apply(t,model,xCells)`, which returns the updated model and local variables. Event changes preserve device and bus ordering, mass blocks and state dimensions. A breaker can disconnect equipment through its context or the network admittance. A parameter jump can change the device context. State-dependent transitions use `guards(t,x,v,c)` to return vectors of values and crossing directions, and `transition(index,t,x,v,c)` to return the updated state and context. A guard must rearm after a transition. Coincident scheduled events retain their declared order; samples at an event report the state after transitions and algebraic reinitialization.
 
-The solver returns `r.t`, `r.busIDs`, `r.V`, per-device trajectories, event times, an initial residual norm, and the maximum algebraic residual of the returned samples. Device currents can be converted to injected complex power by multiplying the port voltage by the conjugate current and the system MVA base. Reverse the sign for load consumption.
+The solver returns `r.t`, `r.busIDs`, `r.V`, per-device trajectories (with the algebraic mask and optional variable names), event times, an initial residual norm, and the maximum algebraic residual of the returned samples. Device currents can be converted to injected complex power by multiplying the port voltage by the conjugate current and the system MVA base. Reverse the sign for load consumption.
 
 ## Scope
 

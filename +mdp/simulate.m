@@ -28,6 +28,10 @@ function r = simulate(model,times,options)
         r.devices{k}=struct('name',a.names{k},'bus',model.devices{k}.bus(:), ...
             'x',zeros(n,numel(a.index{k})),'current',complex(zeros(n,numel(a.ports{k}))), ...
             'context',{cell(n,1)});
+        r.devices{k}.algebraic=model.devices{k}.alg(:);
+        if isfield(model.devices{k},'variableNames')
+            r.devices{k}.variableNames=model.devices{k}.variableNames;
+        end
     end
     repeats=0;
     applyScheduled();
@@ -38,14 +42,14 @@ function r = simulate(model,times,options)
         if next<=ne, stop=min(stop,events(next).time); end
         first=t; segment=a;
         [~,~,mapping]=guardValues(t,z,segment);
-        dummy=all(a.algebraic); mass=a.M; pat=a.JPattern; zstart=z; dzstart=slope;
+        dummy=all(a.algebraic); mass=a.M; zstart=z; dzstart=slope;
         if dummy
             % A purely algebraic network uses a private clock to integrate
             % time-dependent forcing and localize its events with the same solver.
-            mass=blkdiag(mass,1); pat=blkdiag(pat,1); zstart=[z;0]; dzstart=[slope;1];
+            mass=blkdiag(mass,1); zstart=[z;0]; dzstart=[slope;1];
         end
         opts=odeset('Mass',mass,'MassSingular','yes','MStateDependence','none', ...
-            'InitialSlope',dzstart,'JPattern',pat,'RelTol',rel,'AbsTol',ab, ...
+            'InitialSlope',dzstart,'Jacobian',@jacAt,'RelTol',rel,'AbsTol',ab, ...
             'MaxStep',min(maxStep,stop-first));
         if ~isempty(mapping), opts=odeset(opts,'Events',@rootsAt); end
         sol=ode15s(@rightHand,[first stop],zstart,opts);
@@ -91,10 +95,20 @@ function r = simulate(model,times,options)
     function value=rightHand(time,state)
         % Keep the left-hand forcing at a scheduled discontinuity on this
         % segment. The restart evaluates the right-hand forcing at the knot.
-        atEnd=time>=stop && next<=ne && abs(events(next).time-stop)<=tol(stop);
-        if atEnd, time=stop-min((stop-first)/2,8*eps(max(1,abs(stop)))); end
-        value=mdp.equations(time,state(1:numel(z)),segment);
+        value=mdp.equations(leftTime(time),state(1:numel(z)),segment);
         if dummy, value=[value;1]; end
+    end
+
+    function actual=leftTime(time)
+        actual=time;
+        if time>=stop && next<=ne && abs(events(next).time-stop)<=tol(stop)
+            actual=stop-min((stop-first)/2,8*eps(max(1,abs(stop))));
+        end
+    end
+
+    function J=jacAt(time,state)
+        J=mdp.jacobian(leftTime(time),state(1:numel(z)),segment);
+        if dummy, J=blkdiag(J,sparse(1,1)); end
     end
 
     function [value,terminal,direction]=rootsAt(time,state)

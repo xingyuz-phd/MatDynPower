@@ -47,13 +47,16 @@ function a = assemble(model)
     end
     a.JPattern=spones(P); a.model=model; a.names=names;
     % Columns with disjoint equation supports share a finite-difference call.
-    A=a.JPattern(a.algebraic,a.algebraic);
-    ncol=size(A,2); group=zeros(ncol,1);
-    adj=spones(A.'*A);
+    a.algPattern=a.JPattern(a.algebraic,a.algebraic);
+    a.algGroups=colorColumns(a.algPattern);
+    a.groups=colorColumns(a.JPattern);
+end
+
+function group=colorColumns(A)
+    ncol=size(A,2); group=zeros(ncol,1); adj=spones(A.'*A);
     for j=1:ncol
         used=group(find(adj(:,j))); %#ok<FNDSB>
         c=1; while any(used==c), c=c+1; end
         group(j)=c;
     end
-    a.algGroups=group; a.algPattern=A;
 end

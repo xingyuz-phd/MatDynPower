@@ -5,7 +5,7 @@ function [z,slope,resnorm] = consistent(t,z,a)
         base=f(g); err=norm(base,inf);
         if err<=tol, break; end
         if ~isfinite(err), error('mdp:Consistency','Nonfinite algebraic residual at t=%.12g.',t); end
-        J=algebraicJacobian(t,z,a,base);
+        J=mdp.jacobian(t,z,a,true,base);
         delta=-(J\base);
         old=z(g); scale=1;
         while scale>=1/256
@@ -30,22 +30,9 @@ function [z,slope,resnorm] = consistent(t,z,a)
         next=mdp.equations(t+h,z+h*slope,a);
         directional=(next(g)-f(g))/h;
         if any(directional)
-            J=algebraicJacobian(t,z,a,f(g));
+            J=mdp.jacobian(t,z,a,true,f(g));
             slope(g)=-(J\directional);
         end
         resnorm=norm(a.M*slope-f,inf);
-    end
-end
-
-function J=algebraicJacobian(t,z,a,base)
-    idx=find(a.algebraic); n=numel(idx); J=spalloc(n,n,nnz(a.algPattern));
-    h=sqrt(eps)*(1+abs(z(idx)));
-    for c=1:max(a.algGroups)
-        cols=find(a.algGroups==c); zp=z;
-        zp(idx(cols))=zp(idx(cols))+h(cols);
-        val=mdp.equations(t,zp,a); diff=val(idx)-base;
-        for j=cols.'
-            rows=find(a.algPattern(:,j)); J(rows,j)=diff(rows)/h(j);
-        end
     end
 end
