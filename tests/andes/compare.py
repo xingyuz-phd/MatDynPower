@@ -104,7 +104,7 @@ def compare_case(case, root, output, bases):
             after=tt>1.005
             assert record["P32"][0]>100 and max(abs(record["P32"][after]))<1e-3 and max(abs(record["Q32"][after]))<1e-3, "Machine 32 did not disconnect"
     fig, axes = plt.subplots(2,2,figsize=(9,5.8),constrained_layout=True)
-    for ax, col in zip(axes.flat, ["V18","F31","P32" if case=="trip" else "P31","Q31"]):
+    for ax, col in zip(axes.flat, ["V18","F31","P32" if case=="trip" else "P30","Q31"]):
         ax.plot(a["time"],a[col],label="ANDES",color="#26669b",lw=1.7)
         ax.plot(t,m[col],label="MatDynPower",color="#bb5938",ls="--",lw=1.3)
         for event in switches: ax.axvline(event,color="0.65",lw=.7)
@@ -133,7 +133,14 @@ def main():
         lines.append("| "+case+" | "+" | ".join(f"{v:.6g}" for v in values)+" |")
     failed=[f'{r["case"]}/{r["channel"]}' for r in rows if not r["passed"]]
     lines+=["",f"{len(rows)-len(failed)}/{len(rows)} channel/event checks passed."]
-    if failed: lines.append("Outside acceptance limits: "+", ".join(failed))
+    if failed:
+        lines.extend(["", "| Event / channel | Initial error | Peak error / limit | Time of peak (s) | RMS error / limit |",
+                      "| --- | ---: | ---: | ---: | ---: |"])
+        for r in rows:
+            if not r["passed"]:
+                lines.append(f'| {r["case"]} / {r["channel"]} ({r["unit"]}) | {r["initial"]:.6g} | '
+                             f'{r["peak"]:.6g} / {r["peak_limit"]:.6g} | {r["worst_time"]:.6g} | '
+                             f'{r["rms"]:.6g} / {r["rms_limit"]:.6g} |')
     report="\n".join(lines)+"\n"
     (output/"summary.md").write_text(report); print(report)
     if failed: raise SystemExit(1)
