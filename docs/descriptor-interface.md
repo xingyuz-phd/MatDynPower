@@ -29,7 +29,7 @@ The global residual is `mdp.residual(t,z,zdot,a)` with `a=mdp.assemble(model)`. 
 | `guards`, `transition` | Optional zero-crossing signal and direction, and the local state/context reset on crossing |
 | `settle` | Optional discrete update after initialization or an event-induced voltage jump |
 
-For example, a load conductance with time constant `T` can use the local vector `[g; iReal; iImag]` and `M=diag([T,0,0])`. The first row gives `T*dg/dt = gRef-g`. The next two rows equate the load current to `g*V`. The port returns `-complex(iReal,iImag)`. An admittance with an explicit current law can instead use empty local variables and return its current directly. [Executable implementation](../examples/twoBus/makeTwoBus.m)
+For example, a load conductance with time constant `T` can use the local vector `[g; iReal; iImag]` and `M=diag([T,0,0])`. The first row gives `T*dg/dt = gRef-g`. The next two rows equate the load current to `g*V`. The port returns `-complex(iReal,iImag)`. An admittance with an explicit current law can instead use empty local variables and return its current directly. [Device implementation](../+devices/recoveringLoad.m) · [Feeder example](../examples/twoBus/makeTwoBus.m)
 
 ## Maintaining a device
 
@@ -38,6 +38,7 @@ A dynamic device lives in one MATLAB function file under `+devices`. The public 
 | Device file | Operating point supplied by the study | Initialization |
 | --- | --- | --- |
 | [Synchronous generating unit](../+devices/synchronousMachine.m) | Terminal voltage phasor and injected complex power on the network base, machine and control parameters | Compute stator currents, rotor angle, internal voltages, governor and exciter setpoints. Check the DAE and the terminal power at that point. |
+| [Recovering load](../+devices/recoveringLoad.m) | Terminal phasor and initial demand conductance | Set the conductance to its initial command and the load current to its product with the terminal voltage. |
 | [Data center](../+devices/dataCenter.m) | Terminal voltage phasor, initial workload profile, device and network MVA bases | Solve the online converter power balance and PI equilibria, then initialize the grid-facing current and bypass conductance. |
 
 For example, initialize a computing branch drawing a steady workload of 0.8 pu:

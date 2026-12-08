@@ -34,7 +34,7 @@ spy(a.JPattern)                % coupling between equations and unknowns
 | Location | Contents |
 | --- | --- |
 | [+mdp](+mdp) | System assembly, residual evaluation, consistent initialization and time integration |
-| [+devices](+devices) | Voltage source, passive admittance, line or transformer, synchronous generating unit, and UPS-supplied computing load |
+| [+devices](+devices) | Voltage source, passive admittance, line or transformer, recovering load, synchronous generating unit, and UPS-supplied computing load |
 | [+psio](+psio) and [+psnet](+psnet) | PSS/E data readers, steady-state network construction and Newton power flow |
 | [Two-bus feeder](examples/twoBus) | Minimal worked example with a local differential state, algebraic port currents and a switch |
 | [PNNL New England 39-bus study](examples/case39) | Imported network, ten generating units, optional data center, disturbances, and comparison with the original MATLAB implementation |

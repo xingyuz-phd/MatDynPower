@@ -22,13 +22,8 @@ function [model,p] = makeTwoBus()
 
     supply = devices.voltageSource('Source',p.sourceBus,p.sourceVoltage,p.sourceZ);
     feeder = devices.branch('Feeder',p.sourceBus,p.loadBus,p.lineZ,0,1);
-    loadDevice.name = 'Recovering conductance';
-    loadDevice.bus = p.loadBus;
-    loadDevice.x0 = [p.gInitial; real(iLoad); imag(iLoad)];
-    loadDevice.M = diag([p.tau,0,0]);
-    loadDevice.alg = [false;true;true];
-    loadDevice.context = struct('demand',p.gInitial);
-    loadDevice.evaluate = @loadEquations;
+    loadDevice = devices.recoveringLoad('Recovering conductance',p.loadBus, ...
+        vLoad,p.gInitial,p.tau);
     shunt = devices.admittance('Shunt',p.loadBus,0);
     model.devices = {supply,feeder,loadDevice,shunt};
 
@@ -36,14 +31,6 @@ function [model,p] = makeTwoBus()
         'apply',@(t,m,x) setDemand(t,m,x,p.gFinal));
     model.events(2) = struct('time',p.shuntTime,'name','Close shunt', ...
         'apply',@(t,m,x) closeShunt(t,m,x,p.loadBus,p.shunt));
-end
-
-function [f,injection] = loadEquations(~,x,v,c)
-    conductance = x(1);
-    current = complex(x(2),x(3)); % positive into the load
-    mismatch = conductance*v(1)-current;
-    f = [c.demand-conductance; real(mismatch); imag(mismatch)];
-    injection = -current;         % device current is positive into the network
 end
 
 function [m,x] = setDemand(~,m,x,newDemand)
