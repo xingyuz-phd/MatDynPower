@@ -39,7 +39,7 @@ $$
 
 The network base is 100 MVA. Expressing ANDES 1.10.0's water-flow implementation on the same machine base yields an effective coefficient of `(480/100) × 0.965 = 4.632 s`. Both reach the same initial flow, gate and head. Gate motion then produces different transient water flow and mechanical power. The trip waveform and the single-equation intervention support retaining the DYR time constant on the machine base for this benchmark. The comparison does not independently identify every governor or swing-equation term. [Released device](../../+devices/synchronousMachine.m) · [HYGOV term-by-term experiment](https://github.com/xingyuz-phd/MatDynPower/actions/runs/48027027580)
 
-The separate ANDES acceptance test uses a 1.0 s event and a 3 s horizon. It continues to report the out-of-tolerance P30 fault channel with the published acceptance limits. [ANDES protocol and results](../../tests/andes/README.md)
+The separate v1.0.0 ANDES comparison used a 1.0 s event and a 3 s horizon. The recorded run flagged the P30 fault channel under the published acceptance limits. [Archived ANDES protocol and results](https://github.com/xingyuz-phd/MatDynPower/blob/bbd5a087100219469d32382a9abd16cfbd2af5ec/tests/andes/README.md)
 
 ## Reproduce the comparison
 

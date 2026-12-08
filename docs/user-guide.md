@@ -2,7 +2,7 @@
 
 ## Start a MATLAB session
 
-Open the downloaded repository root in base MATLAB and run `setupMatDynPower();` once per session. It adds the package root and the two runnable example directories. It also returns the repository path if you request an output. From another working folder, first add the repository root with `addpath`. The MATLAB regression suite runs on R2024b. The independent ANDES reference uses Python 3.11. [MATLAB entry points](../Contents.m) · [ANDES environment](../tests/andes/requirements.txt)
+Open the downloaded repository root in base MATLAB and run `setupMatDynPower();` once per session. It adds the package root and the two runnable example directories. It also returns the repository path if you request an output. From another working folder, first add the repository root with `addpath`. The examples use base MATLAB R2024b. [MATLAB entry points](../Contents.m)
 
 ## Run a case and inspect its result
 
@@ -47,10 +47,6 @@ This short run checks the initial operating point. Use `[r,study] = runDescripto
 1. Define `model.busIDs`, `model.Y`, `model.V0` and the cell array `model.devices`. Order the admittance rows and columns and the voltage guess by `busIDs`. Use the external bus numbers in device port records. Give each energized island a voltage reference.
 2. Include each branch once, through the admittance matrix or a two-port device. Put study-specific MVA bases, operating points and event schedules in the case builder. [Feeder builder](../examples/twoBus/makeTwoBus.m)
 3. Place a new device in one MATLAB function file in `+devices`. Keep the local equations, terminal currents, steady-state initialization and mass matrix in that file. Keep variable names, state ordering and algebraic masks consistent across those functions. [Device contract and worked examples](descriptor-interface.md)
-4. Check the local equations at the specified terminal voltage, verify signed terminal power and perturb a state to check its dynamics. Test the device in a small network before adding it to a larger case. [Device operating-point tests](../tests/checkDeviceDefinitions.m)
+4. Start the device at its terminal operating point. Use the returned port current to inspect complex power and the local DAE rows to inspect state derivatives. [Operating-point example](descriptor-interface.md#maintaining-a-device)
 
 The solver supports real, constant local mass matrices and index-1 algebraic constraints. The bundled PSS/E importer supports the example's RAW/DYR record types, including two-winding transformers and one generator per generator bus. The network and computing-load models use balanced phasors. [Scope and event semantics](descriptor-interface.md#scope)
-
-## Verify a change
-
-Run `runChecks` during development and `runChecks(true)` for the full MATLAB suite. The full run includes the 30 s data-center case and historical source comparisons. For changes to machine or network dynamics, inspect both the independent ANDES benchmark and the PNNL waveforms. The public PNNL plots cover the original network and generating units. [ANDES verification](../tests/andes/README.md) · [PNNL comparison](validation/pnnl-bus30.md)

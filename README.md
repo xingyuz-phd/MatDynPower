@@ -4,7 +4,7 @@ MatDynPower v1.0.0 is a MATLAB framework for balanced, positive-sequence power-s
 
 ## Run a first model
 
-Open the repository root in MATLAB and run the two-bus feeder. The demand changes at 0.15 s and a shunt closes at 0.40 s. The project uses base MATLAB and is tested with R2024b.
+Open the repository root in MATLAB and run the two-bus feeder. The demand changes at 0.15 s and a shunt closes at 0.40 s. The example uses base MATLAB R2024b.
 
 ```matlab
 setupMatDynPower();
@@ -25,15 +25,7 @@ To run your own case, pass its model record and output times to `mdp.simulate`. 
 | [+psio](+psio) and [+psnet](+psnet) | Import supported PSS/E data, construct network admittances and solve the operating point |
 | [Two-bus feeder](examples/twoBus/makeTwoBus.m) | Small example of multiport connections, load dynamics and switching |
 | [New England 39-bus example](examples/case39/README.md) | PNNL network and ten generators, with an optional data center at Bus 18 |
-| [Tests](tests) | Analytic, device, integration and cross-simulator checks |
 
-## Validation and the HYGOV decision
+## HYGOV model choice
 
-**Version 1 retains the original machine-base HYGOV water-flow equation.** At Bus 30, the DYR value is `Tw = 0.965 s`. Following a Bus 32 generator trip, the original model matched PNNL's published PSS/E active-power trace with **3.67 MW RMSE** over 5.25–15 s. The ANDES-aligned equations gave **11.41 MW**. Changing only the water-flow term increased the error to **14.03 MW**. These errors use identifiable PSS/E pixels in the published plot. [PNNL waveform comparison, data and model decision](docs/validation/pnnl-bus30.md)
-
-The independent ANDES 1.10.0 benchmark compares 39 bus voltages and ten machines' rotor frequencies and terminal P/Q. The original model passes all 69 channel checks for the trip and 68 of 69 for the fault. The strict comparator flags the Bus 30 active-power difference. The UPS/PSU model has separate device and integration regressions. [ANDES protocol and results](tests/andes/README.md)
-
-```matlab
-runChecks          % quick framework, device and example checks
-runChecks(true)    % also run the 30 s site case and historical source comparisons
-```
+Version 1 uses the original machine-base water-flow equation with `Tw = 0.965 s` at Bus 30. After the Bus 32 trip, this formulation followed PNNL's published PSS/E active-power trace more closely than the ANDES-aligned alternative (3.67 versus 11.41 MW RMSE over 5.25–15 s). [Archived waveform comparison and data](docs/validation/pnnl-bus30.md)

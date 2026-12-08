@@ -13,7 +13,5 @@
 %   makeCase39       - Build the PNNL example with the selected load preset.
 %   runDescriptor39  - Run the descriptor example and report study channels.
 %
-% Regression and reference
-%   runChecks        - Run quick or full MATLAB regression checks.
+% Historical reference
 %   runCase39        - Run the historical fixed-step reference implementation.
-%   checkSourceParity - Compare the legacy implementation with the source script.
