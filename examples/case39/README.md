@@ -94,7 +94,6 @@ The online, backup, bypass and recovery modes are available. The automatic relay
 
 ## Model sources
 
-- [Archived Bus 30 active-power waveforms](../../docs/validation/pnnl-bus30.md)
 - [PNNL enhanced IEEE 39-bus test system](https://github.com/pnnltestsystem/Enhanced-IEEE-39-Bus-System-with-Inverter-based-Resources-on-Multi-Time-Scale-Platforms)
 - [Data-center RMS model and paper benchmarks, pinned implementation](https://github.com/xingyuz-phd/Data-Center-Analytical-Dynamic-Model/tree/4fd66189ea509b49667f3f82807ea767edfe7d59/RMS)
 - [DC-EMT v1 and the Bus 18 site](https://github.com/xingyuz-phd/Generic-EMT-Modeling-of-Data-Center-Load)
