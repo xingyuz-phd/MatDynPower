@@ -37,7 +37,7 @@ spy(a.JPattern)                % coupling between equations and unknowns
 | [+devices](+devices) | Voltage source, passive admittance, line or transformer, recovering load, synchronous generating unit, and UPS-supplied computing load |
 | [+psio](+psio) and [+psnet](+psnet) | PSS/E data readers, steady-state network construction and Newton power flow |
 | [Two-bus feeder](examples/twoBus) | Minimal worked example with a local differential state, algebraic port currents and a switch |
-| [PNNL New England 39-bus study](examples/case39) | Imported network, ten generating units, optional data center, disturbances, and comparison with the original MATLAB implementation |
+| [PNNL New England 39-bus study](examples/case39) | Imported network, ten generating units, an optional data center, and two disturbances for cross-validation against ANDES |
 | [Tests](tests) | Analytic solutions, multiport connections, non-diagonal mass matrices, relay events and multiple data centers |
 
 Each device type has one MATLAB function file in `+devices`. To change a dynamic model, edit its DAE, steady-state initialization and local mass matrix together in [synchronousMachine.m](+devices/synchronousMachine.m) or [dataCenter.m](+devices/dataCenter.m). Calling either function without arguments returns its model definition. Use `definition.fromOperatingPoint(...)` to initialize an instance from a solved terminal operating point.
@@ -49,6 +49,8 @@ The current solver supports real, constant local mass matrices with an invertibl
 The external benchmark compares MatDynPower's assembled descriptor DAE with an independent ANDES simulation of the same 39-bus RAW/DYR study. It applies a cleared three-phase fault at Bus 16 and, in a separate run, trips the Bus 32 generator. Each run compares all 39 bus voltage magnitudes and the ten machines' rotor frequencies and terminal active/reactive powers.
 
 The [validation protocol](tests/andes/README.md) specifies model mappings, event sampling, tolerances and units. The [ANDES validation workflow](https://github.com/xingyuz-phd/MatDynPower/actions/workflows/andes.yml) publishes both sets of trajectories, overlaid plots and per-channel error metrics. This benchmark covers the network and generating units with impedance loads. The UPS/PSU data-center model has separate model-level and integration regressions.
+
+The December 8, 2026 benchmark passed 69 of 69 channel checks for the generator trip and 68 of 69 for the fault. Bus 30 generator active power exceeded the fault-case tolerances. [Measured errors](tests/andes/README.md#benchmark-results)
 
 ### Internal regression checks
 

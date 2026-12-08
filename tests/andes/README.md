@@ -27,6 +27,21 @@ The comparator checks steady-state agreement at the first sample and calculates 
 
 Each channel must pass its own limits. `metrics.csv` includes the number of samples, initial error, peak error, RMS error, effective physical-unit tolerances and time of maximum error. The plots show selected traces; all channels enter the tabulated comparison.
 
+## Benchmark results
+
+MATLAB R2024b and ANDES 1.10.0 produced the following results on December 8, 2026. The maxima below are taken over individual channels in each group. Each machine's P/Q acceptance limits use its own MVA rating. [Run summary](https://github.com/xingyuz-phd/MatDynPower/actions/runs/48023447149) · [Both trajectories, overlay plots and channel metrics](https://github.com/xingyuz-phd/MatDynPower/actions/runs/48023447149/artifacts/16151026523)
+
+| Event | Channels within limits | Maximum voltage error (pu) | Maximum rotor frequency error (Hz) | Maximum P error (MW) | Maximum Q error (MVAr) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Bus 16 fault | 68 / 69 | 0.010119 | 0.063342 | 120.239 | 57.757 |
+| Bus 32 trip | 69 / 69 | 0.000704 | 0.018737 | 19.177 | 1.440 |
+
+All initial channels passed. The only failed transient was the active injection of the 480 MVA hydro unit at Bus 30 during the fault scenario. Its peak absolute difference was **54.489 MW at 1.885 s**, 0.785 s after clearing. Its RMS difference was **22.956 MW**. The limits for this machine were 24 MW peak and 9.6 MW RMS. The comparison workflow reports a failure when either limit is exceeded.
+
+The two HYGOV implementations use different gate-controller equations. MatDynPower integrates the filtered governor error with gain `1/(r*Tr)` and limits gate-opening speed at the servo. The pinned ANDES model integrates its filtered error directly and applies its rate limiter to the gate-command integrator. [MatDynPower generating unit](../../+devices/synchronousMachine.m) · [ANDES HYGOV source](https://github.com/CURENT/andes/blob/3c793ea8dc21a1fd30f339f9e5f2e8819c0d3b65/andes/models/governor/hygov.py)
+
+In a separate sensitivity run, both solvers used the Bus 31 TGOV1 model and parameters at Bus 30. The other nine generators, network, events and acceptance limits were identical to the reference run. All 138 checks passed. The fault-case P30 result is sensitive to the governor choice. This experiment does not isolate the contribution of each HYGOV term. The published benchmark uses the original HYGOV record. [Sensitivity run with the alternative governor](https://github.com/xingyuz-phd/MatDynPower/actions/runs/48023858853)
+
 ## Reproduce
 
 From the repository root, run the MATLAB exporter and Python reference separately:
