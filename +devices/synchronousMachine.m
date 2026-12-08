@@ -21,6 +21,8 @@ function d = synchronousMachine(name,bus,x0,sys,k)
 end
 
 function d=assembleDevice(name,bus,x0,p)
+    % Isolated fault diagnostic; the default mask is the original implementation.
+    p.hydroAudit = zeros(1,6);
     % Stator constraints in rotor coordinates at the winding equilibrium.
     id0=(x0(3)-x0(5))/(p.Xd_p-p.Xl);
     iq0=(-x0(4)-x0(6))/(p.Xq_p-p.Xl);
@@ -232,7 +234,7 @@ function [f,current] = equations(~,x,v,ctx)
         governor=p.hygov{1};
         valve=x(12)+x(11)/governor(2);
         valveRate=g(2)+g(1)/governor(2);
-        if (valve>=governor(7) && valveRate>0) || (valve<=governor(8) && valveRate<0)
+        if ~p.hydroAudit(2) && ((valve>=governor(7) && valveRate>0) || (valve<=governor(8) && valveRate<0))
             g(2)=-g(1)/governor(2);
         end
     else
@@ -251,6 +253,9 @@ function rates = genrou(x,k,sys,Id,Iq,EqSub,EdSub,Pm)
     % --- GENROU ---
     Te = EqSub * Iq + EdSub * Id;
     Tm = Pm / (1.0 + dw);
+    if isfield(sys,'hydroAudit') && ((sys.hydroAudit(5) && sys.isHygov(k)) || sys.hydroAudit(6))
+        Tm = Pm;
+    end
 
     ddelta = sys.w0 * dw;
     ddw    = (Tm - Te - sys.D(k) * dw) / (2.0 * sys.H(k));
@@ -302,20 +307,34 @@ function [rates, Pm] = hygov(x,k,dw,sys)
     VELM = gp(6); GMAX = gp(7); GMIN = gp(8);
     Tw = gp(9); At = gp(10); Dturb = gp(11); qNL = gp(12);
 
-    c = min(max(xc + ef / r, GMIN), GMAX);
-    e = sys.Pref(k) - dw - R * c;
-    def_dt = (e - ef) / Tf;
-    dxc_dt = ef / (r * Tr);
-    if (c >= GMAX && dxc_dt > 0) || (c <= GMIN && dxc_dt < 0)
-        dxc_dt = 0.0;
+    flags = zeros(1,6);
+    if isfield(sys,'hydroAudit'), flags=sys.hydroAudit; end
+    ratio = sys.mbase(k) / sys.sbase;
+    c = xc + ef/r;
+    if ~flags(2), c = min(max(c, GMIN), GMAX); end
+    def_dt = (sys.Pref(k) - dw - R*c - ef)/Tf;
+    dxc_dt = ef/(r*Tr);
+    if flags(1), dxc_dt = ef/ratio; end
+    dg_dt = (c - gpos)/Tg;
+    if flags(2)
+        dxc_dt = min(max(dxc_dt, -VELM-ef/r), VELM-ef/r);
+        if (xc >= GMAX && dxc_dt > 0) || (xc <= GMIN && dxc_dt < 0)
+            dxc_dt = 0;
+        end
+    else
+        if (c >= GMAX && dxc_dt > 0) || (c <= GMIN && dxc_dt < 0)
+            dxc_dt = 0;
+        end
+        dg_dt = min(max(dg_dt,-VELM),VELM);
+        if (gpos >= GMAX && dg_dt > 0) || (gpos <= GMIN && dg_dt < 0)
+            dg_dt = 0;
+        end
     end
-    dg_dt = min(max((c - gpos) / Tg, -VELM), VELM);
-    if (gpos >= GMAX && dg_dt > 0) || (gpos <= GMIN && dg_dt < 0)
-        dg_dt = 0.0;
-    end
-    h     = (q / max(gpos, 1e-4))^2;
-    dq_dt = (1.0 - h) / Tw;
-    Pm    = At * h * (q - qNL) - Dturb * gpos * dw;
+    h = (q / max(gpos,1e-4))^2;
+    dq_dt = (1-h)/Tw;
+    if flags(3), dq_dt = dq_dt/ratio; end
+    if flags(4), Dturb = Dturb*ratio; end
+    Pm = At*h*(q-qNL) - Dturb*gpos*dw;
     rates = [def_dt, dxc_dt, dg_dt, dq_dt];
 end
 

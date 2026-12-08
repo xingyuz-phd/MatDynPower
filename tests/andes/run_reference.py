@@ -180,6 +180,22 @@ def simulate(raw, dyr, event, output):
         raise RuntimeError(f"Nonfinite ANDES output for {event}")
     np.savetxt(output / f"{event}.csv", values, delimiter=",", fmt="%.12g",
                header=",".join(columns), comments="")
+    hydro = ss.HYGOV
+    ratio = float(hydro.Sn.v[0])/ss.config.mva
+    if abs(ratio-4.8) > 1e-8:
+        raise ValueError(f"Unexpected hydro base ratio {ratio}")
+    def state(var):
+        return ts.x[:, var.a[0]]
+    def algebraic(var):
+        return ts.y[:, var.a[0]]
+    a30 = ts.y[:, ss.Bus.a.a[ib[29]]]
+    a2 = ts.y[:, ss.Bus.a.a[ib[1]]]
+    radial = ss.config.mva * columns["V30"] * columns["V2"] * np.sin(a30-a2) / (.0181*1.025)
+    extra = np.column_stack((t,columns["P30"],state(hydro.LG.y),state(hydro.gtpos)/ratio,
+                            state(hydro.LAG.y)/ratio,state(hydro.q.y)/ratio,algebraic(hydro.h),
+                            algebraic(hydro.pout)*ss.config.mva,columns["F30"],radial))
+    np.savetxt(output/"hydro.csv",extra,delimiter=",",fmt="%.12g",
+               header="time,P30,e,xc,g,q,h,pm,F30,radial",comments="")
     return {"event": event_data, "samples": len(t), "mva": ss.config.mva,
             "freq_hz": ss.config.freq, "models": counts}
 
