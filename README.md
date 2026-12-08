@@ -16,6 +16,22 @@ ylabel('Bus 37 voltage magnitude (pu)')
 
 To run your own case, pass its model record and output times to `mdp.simulate`. The examples use this same interface. [User guide](docs/user-guide.md) · [Device model reference](docs/device-models.md) · [Device and solver interface](docs/descriptor-interface.md) · [MATLAB function index](Contents.m)
 
+## Run the same case in Simulink
+
+With Simulink installed, build an executable model from the same case record and output times used by `mdp.simulate`. The import and fault helpers accept external RAW bus numbers.
+
+```matlab
+setupMatDynPower();
+c = pnnl39.config('baseline');              % paths to the bundled RAW and DYR
+model = mdp.importCase(c.raw,c.dyr);
+model = mdp.addBusFault(model,16,0.1i,0.10,0.20);  % bus, ohms, on/off in s
+times = (0:0.005:0.35).';
+mdl = mdp.buildSimulink(model,times,'grid_fault.slx');
+out = sim(mdl);                             % or open_system(mdl) and click Run
+```
+
+The prototype supports scheduled disturbances and continuous device dynamics. The guide includes a Bus 18 data-center example with its UPS held online, the mapping of diagram blocks to devices, and how to read the same voltage from both runs. [Simulink guide](docs/simulink.md)
+
 ## Project layout
 
 | Location | Purpose |

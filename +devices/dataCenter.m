@@ -38,9 +38,12 @@ function d = dataCenter(name,bus,x0,p,siteMVA,systemMVA,work,relay,modeSchedule)
         'work',work,'relay',relay,'schedule',modeSchedule,'mode',m, ...
         'relayEnabled',false,'requested',false);
     d.evaluate=@equations;
-    d.guards=@guards;
-    d.transition=@transition;
-    d.settle=@settle;
+    % With no relay or schedule the initialized online mode is fixed.
+    if ~isempty(relay) || ~isempty(modeSchedule)
+        d.guards=@guards;
+        d.transition=@transition;
+        d.settle=@settle;
+    end
 end
 
 function d = fromOperatingPoint(name,bus,V0,p,siteMVA,systemMVA,work,relay,modeSchedule)

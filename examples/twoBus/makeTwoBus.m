@@ -28,19 +28,9 @@ function [model,p] = makeTwoBus()
     model.devices = {supply,feeder,loadDevice,shunt};
 
     model.events(1) = struct('time',p.demandTime,'name','Demand increase', ...
-        'apply',@(t,m,x) setDemand(t,m,x,p.gFinal));
+        'action',struct('type','setDeviceField','deviceIndex',3, ...
+                        'field','demand','value',p.gFinal));
     model.events(2) = struct('time',p.shuntTime,'name','Close shunt', ...
-        'apply',@(t,m,x) closeShunt(t,m,x,p.loadBus,p.shunt));
-end
-
-function [m,x] = setDemand(~,m,x,newDemand)
-    names = cellfun(@(d) d.name,m.devices,'UniformOutput',false);
-    k = find(strcmp(names,'Recovering conductance'),1);
-    m.devices{k}.context.demand = newDemand;
-end
-
-function [m,x] = closeShunt(~,m,x,bus,g)
-    names = cellfun(@(d) d.name,m.devices,'UniformOutput',false);
-    k = find(strcmp(names,'Shunt'),1);
-    m.devices{k} = devices.admittance('Shunt',bus,g);
+        'action',struct('type','setDeviceField','deviceIndex',4, ...
+                        'field','Y','value',p.shunt));
 end

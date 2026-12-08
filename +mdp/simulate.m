@@ -130,7 +130,7 @@ function r = simulate(model,times,options)
         while next<=ne && abs(events(next).time-t)<=tol(t)
             event=events(next); local=cell(nd,1);
             for ii=1:nd, local{ii}=z(a.index{ii}); end
-            [edited,local]=event.apply(t,a.model,local);
+            [edited,local]=mdp.applyEvent(event,t,a.model,local);
             new=mdp.assemble(edited);
             if ~isequal(layout.names,new.names) || ~isequal(layout.ports,new.ports) || ...
                     ~isequal(layout.M,new.M) || ~isequal(layout.model.busIDs(:),edited.busIDs(:)) || ...

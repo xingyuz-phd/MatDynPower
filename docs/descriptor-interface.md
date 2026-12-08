@@ -63,7 +63,14 @@ For a generating unit, use `def = devices.synchronousMachine()` and `d = def.fro
 
 Set `model.busIDs`, `model.Y`, `model.V0` and `model.devices` (a cell array). `model.Y` can be zero if the component list represents the entire network. Provide the network reference and a physically consistent operating point for the study. Initialization holds the differential values fixed and solves for local algebraic quantities and bus voltages. A steady-state start additionally requires zero differential residuals.
 
-Call `mdp.simulate(model,times,options)`. Options include scalar `RelTol`, `AbsTol` and `MaxStep`. A scheduled event supplies `time`, `name` and `apply(t,model,xCells)`, which returns the updated model and local variables. Event changes preserve device and bus ordering, mass blocks and state dimensions. A breaker can disconnect equipment through its context or the network admittance. A parameter jump can change the device context. State-dependent transitions use `guards(t,x,v,c)` to return vectors of values and crossing directions, and `transition(index,t,x,v,c)` to return the updated state and context. A guard must rearm after a transition. Coincident scheduled events retain their declared order; samples at an event report the state after transitions and algebraic reinitialization.
+Call `mdp.simulate(model,times,options)`. Options include scalar `RelTol`, `AbsTol` and `MaxStep`. A scheduled event supplies a time in seconds, a name and an `action` record. `mdp.applyEvent` applies each action to the model. The MATLAB solver also accepts an `apply(t,model,xCells)` callback that returns the updated model and local variables. Event changes preserve device and bus ordering, mass blocks and state dimensions. A breaker can disconnect equipment through its context or the network admittance. A parameter jump can change the device context. State-dependent transitions use `guards(t,x,v,c)` to return vectors of values and crossing directions, and `transition(index,t,x,v,c)` to return the updated state and context. A guard must rearm after a transition. Coincident scheduled events retain their declared order; samples at an event report the state after transitions and algebraic reinitialization.
+
+| `action.type` | Data and effect |
+| --- | --- |
+| `busShunt` | Add `deltaY` (complex pu on the system base) to the diagonal admittance at external `bus`. A finite-impedance balanced bus fault uses equal and opposite increments at application and clearing. |
+| `deviceTrip` | Set `model.devices{deviceIndex}.context.online` to false. |
+| `setDeviceField` | Set the existing `field` on the context of `deviceIndex` to the supplied `value`. |
+| `breakpoint` | End the current integration segment at an input discontinuity. |
 
 The solver returns `r.t`, `r.busIDs`, `r.V`, per-device trajectories (with the algebraic mask and optional variable names), event times, an initial residual norm, and the maximum algebraic residual of the returned samples. Device currents can be converted to injected complex power by multiplying the port voltage by the conjugate current and the system MVA base. Reverse the sign for load consumption.
 
