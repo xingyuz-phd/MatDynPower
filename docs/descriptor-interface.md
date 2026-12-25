@@ -1,72 +1,52 @@
-# Descriptor component interface
+# Descriptor model and solver interface
 
-For device $k$, let $w_k$ contain its differential and algebraic variables. A selection matrix $S_k$ takes the connected port voltages from the complex bus vector $V$. Device current is positive **into the network**, in per unit on the system base. The device equations and network balance are
+[`makeCase39`](../examples/case39/makeCase39.m) supplies the network and device records. [`mdp.assemble`](../+mdp/assemble.m) couples their differential and algebraic equations. [`mdp.simulate`](../+mdp/simulate.m) calls `ode15s` and restores consistency after each switch.
 
-$$
-M_k\dot w_k=f_k(t,w_k,S_k V,q_k),\qquad
-YV=\sum_k S_k^{\mathsf T} i_k(t,w_k,S_kV,q_k),
-$$
+## Equations and units
 
-where $q_k$ is the device's discrete context. A reactive load that absorbs power contributes negative injected reactive power under this convention. The assembler packs the device variables followed by the real and imaginary bus voltages. Its descriptor matrix is
+For device $k$, $w_k$ holds its real local variables and $q_k$ its discrete context. A selection matrix $S_k$ picks the connected terminal voltages from the complex bus vector $V$. The equations are
 
 $$
-M=\operatorname{blkdiag}(M_1,\ldots,M_N,0_{2n_b}).
+M_k\dot w_k=f_k(t,w_k,S_kV,q_k),\qquad
+YV=\sum_k S_k^{\mathsf T}i_k(t,w_k,S_kV,q_k).
 $$
 
-The global residual is `mdp.residual(t,z,zdot,a)` with `a=mdp.assemble(model)`. The local equation rows and complex current-balance rows are evaluated by `mdp.equations`. These functions can also be called directly for equilibrium checks or residual inspection.
+Port currents are positive **into the network** in system pu. At a port with complex voltage `V` and injected current `I`, `study.systemMVA*V.*conj(I)` gives injected complex power in MVA. Reverse the sign to report load demand.
 
-The [device model reference](device-models.md) lists v1 constructors, state ordering and per-unit bases for the supplied models.
+The assembled vector contains all local variables followed by the real and imaginary bus voltages. The mass matrix is block diagonal, with one local block per device and a zero block for the bus equations. [`mdp.residual`](../+mdp/residual.m) evaluates the difference between the mass-weighted slope and the assembled right-hand side.
 
 ## Device record
 
-| Field | Meaning |
+| Field | Purpose |
 | --- | --- |
-| `name` | Unique device name |
-| `bus` | External bus number for each port, in port order |
-| `x0` | Real column vector giving initial differential values and algebraic guesses |
-| `M`, `alg` | Real constant local mass matrix and logical mask of algebraic variables and rows. Algebraic rows and columns of `M` are zero; the remaining block is invertible and may be non-diagonal. |
-| `context` | Parameters and discrete mode or relay memory |
-| `evaluate` | `[f,i] = evaluate(t,x,vPorts,context)` returns one real right-hand-side entry per local variable and one complex injected current per port |
-| `variableNames` | Optional labels for local variables |
-| `guards`, `transition` | Optional zero-crossing signal and direction, and the local state/context reset on crossing |
-| `settle` | Optional discrete update after initialization or an event-induced voltage jump |
+| `name`, `bus` | Unique device identifier and external bus numbers in port order |
+| `x0`, `variableNames` | Initial differential values, algebraic guesses and optional labels |
+| `M`, `alg` | Constant real mass matrix and logical mask of algebraic variables and equations |
+| `context` | Parameters, discrete mode and relay memory |
+| `evaluate` | `[f,i] = evaluate(t,x,vPorts,context)` returns a real equation vector and one complex current per port |
+| `guards`, `transition`, `settle` | Optional event detection, reset and discrete updates |
+| `tick`, `tickStep`, `nextTickEvent` | Sampled control update, clock period and next scheduled mode boundary |
 
-For example, a load conductance with time constant `T` can use the local vector `[g; iReal; iImag]` and `M=diag([T,0,0])`. The first row gives `T*dg/dt = gRef-g`. The next two rows equate the load current to `g*V`. The port returns `-complex(iReal,iImag)`. An admittance with an explicit current law can instead use empty local variables and return its current directly. [Device implementation](../+devices/recoveringLoad.m) · [Feeder example](../examples/twoBus/makeTwoBus.m)
+Keep the [device state order](device-models.md) identical across initialization, mass matrix, equation vector and labels. Algebraic rows and columns of `M` are zero. The differential block must be invertible and the algebraic Jacobian nonsingular along the trajectory.
 
-## Maintaining a device
-
-A dynamic device lives in one MATLAB function file under `+devices`. The public function constructs an instance. Its local functions implement the DAE right-hand side and port current, solve for a steady operating point, and build the physical mass matrix and algebraic-row mask. Keep new state variables in the same order in all three functions and in `variableNames`. The global assembler inserts the returned `M` and adds network KCL.
-
-| Device file | Operating point supplied by the study | Initialization |
-| --- | --- | --- |
-| [Synchronous generating unit](../+devices/synchronousMachine.m) | Terminal voltage phasor and injected complex power on the network base, machine and control parameters | Compute stator currents, rotor angle, internal voltages, governor and exciter setpoints. Check the DAE and the terminal power at that point. |
-| [Recovering load](../+devices/recoveringLoad.m) | Terminal phasor and initial demand conductance | Set the conductance to its initial command and the load current to its product with the terminal voltage. |
-| [Data center](../+devices/dataCenter.m) | Terminal voltage phasor, initial workload profile, device and network MVA bases | Solve the online converter power balance and PI equilibria, then initialize the grid-facing current and bypass conductance. |
-
-For example, initialize a computing branch drawing a steady workload of 0.8 pu:
+## Inspect a device at the solved operating point
 
 ```matlab
-def = devices.dataCenter();
-p = def.parameters(60);
-work = struct('start',0.8,'base',0.8,'rampAt',0,'rampTime',1, ...
-    'waveAt',Inf,'amplitude',0,'frequency',1,'duty',0.5);
-V0 = 1.02*exp(-0.08i);
-d = def.fromOperatingPoint('Computing load',18,V0,p,45,100,work);
-[f0,I0] = d.evaluate(0,d.x0,V0,d.context);
-norm(f0,inf)              % Local steady-state DAE residual
-S0_MVA = 100*V0*conj(I0); % Injection on the 100 MVA system base
+c = systemConfig('voltageBand','A');
+[model,study] = makeCase39(c);
+d = model.devices{study.siteIndex};
+v = model.V0(model.busIDs == d.bus);
+[f,I] = d.evaluate(0,d.x0,v,d.context);
+disp(norm(f,inf))
+disp(-study.systemMVA*v*conj(I))  % computing branch demand
 ```
 
-For a generating unit, use `def = devices.synchronousMachine()` and `d = def.fromOperatingPoint(name,bus,V0,S0,unit,base)`. Here `S0` is injected complex power in per unit on `base.sbase` (MVA), `base.f0` is in Hz, and `unit` supplies the machine MVA rating and DYR coefficient vectors. After adding the initialized devices to a network, the system-level consistency solve checks their coupling through the bus voltages.
+This check isolates the UPS branch. The separate auxiliary admittance contributes to `r.site.P` and `r.site.Q`. The system initialization holds differential values fixed and solves for bus voltages and local algebraic variables. Check both the local equilibrium and the network residual after changing device parameters.
 
-## Connecting a case
+## Switching and records
 
-Set `model.busIDs`, `model.Y`, `model.V0` and `model.devices` (a cell array). `model.Y` can be zero if the component list represents the entire network. Provide the network reference and a physically consistent operating point for the study. Initialization holds the differential values fixed and solves for local algebraic quantities and bus voltages. A steady-state start additionally requires zero differential residuals.
+A scheduled event provides `time`, `name` and an `apply(t,model,xCells)` callback. For the bus 3 studies, clearing removes the shunt and opens line 3–4 at the same instant. Changes preserve the device and bus order, state dimensions and mass blocks.
 
-Call `mdp.simulate(model,times,options)`. Options include scalar `RelTol`, `AbsTol` and `MaxStep`. A scheduled event supplies `time`, `name` and `apply(t,model,xCells)`, which returns the updated model and local variables. Event changes preserve device and bus ordering, mass blocks and state dimensions. A breaker can disconnect equipment through its context or the network admittance. A parameter jump can change the device context. State-dependent transitions use `guards(t,x,v,c)` to return vectors of values and crossing directions, and `transition(index,t,x,v,c)` to return the updated state and context. A guard must rearm after a transition. Coincident scheduled events retain their declared order; samples at an event report the state after transitions and algebraic reinitialization.
+The UPS advances relay memory only on accepted controller ticks. When a switch occurs, the solver discards later trial values, applies the state reset and solves the algebraic equations again. A sample at a switching instant reports the resulting state. The controller trace retains the measurements that caused the switch.
 
-The solver returns `r.t`, `r.busIDs`, `r.V`, per-device trajectories (with the algebraic mask and optional variable names), event times, an initial residual norm, and the maximum algebraic residual of the returned samples. Device currents can be converted to injected complex power by multiplying the port voltage by the conjugate current and the system MVA base. Reverse the sign for load consumption.
-
-## Scope
-
-The equations describe balanced positive-sequence phasors with real device variables. The index-1 algebraic Jacobian must be nonsingular near the operating trajectory. A floating island needs a voltage reference or an explicit disconnection policy. Components with variable rank, state-dependent mass matrices, or higher-index ideal constraints require an equivalent index-1 formulation for this solver.
+The requested output grid, adaptive integration steps and relay sampling clock serve different purposes. `MaxStep` bounds internal integration steps. The relay always uses its own 0.5 ms clock in the three supplied studies. See [reading a trajectory](vrt-benchmark.md#reading-a-trajectory) for the returned channels.

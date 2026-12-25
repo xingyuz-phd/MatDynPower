@@ -5,6 +5,8 @@ function testBandResults(q)
     assert(numel(q)==2,'Expected the open and band-qualified pair.');
     a=q(1).r; b=q(2).r; sa=q(1).summary; sb=q(2).summary;
     ca=a.config; cb=b.config;
+    assert(ca.faultBus==3 && abs(ca.off-ca.on-.2666)<1e-10);
+    assert(isequal(ca.openLine,[3 4]) && isfield(ca.site.relay,'detector'));
     assert(isempty(ca.site.relay.reconnectBand));
     assert(isequal(cb.site.relay.reconnectBand,[.95 1.05]));
     cb.site.relay.reconnectBand=[];

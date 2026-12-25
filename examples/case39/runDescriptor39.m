@@ -1,8 +1,8 @@
 function [r,study] = runDescriptor39(c,times,options)
-%RUNDESCRIPTOR39 Run the example via the assembled DAE, then report study channels.
-% r=runDescriptor39('matched'); plotCase39(r)
-% [m,s]=makeCase39('matched'); raw=mdp.simulate(m,[0;.1;1],struct());
-    if nargin<1, c='matched'; end
+%RUNDESCRIPTOR39 Integrate the assembled DAE and report study channels.
+% c=systemConfig('voltageBand','B'); r=runDescriptor39(c);
+% [m,s]=makeCase39(c); raw=mdp.simulate(m,[0;.1;1],struct());
+    if nargin<1, c=systemConfig(); end
     [m,study]=makeCase39(c); c=study.config;
     if nargin<2 || isempty(times)
         outputStep=c.dt*c.stride;

@@ -1,52 +1,63 @@
-# MatDynPower v1.0.0 user guide
+# Running and inspecting a study
 
-## Start a MATLAB session
+Start from the repository root. [`systemConfig`](../systemConfig.m) creates one variant and sets up the MATLAB path. [`runBenchmark`](../runBenchmark.m) accepts a study name, a configuration or a cell array of configurations.
 
-Open the downloaded repository root in base MATLAB and run `setupMatDynPower();` once per session. It adds the package root and the two runnable example directories. It also returns the repository path if you request an output. From another working folder, first add the repository root with `addpath`. The examples use base MATLAB R2024b. [MATLAB entry points](../Contents.m)
+## Inspect the operating point
 
-## Run a case and inspect its result
-
-```matlab
-setupMatDynPower();
-model = makeTwoBus();
-times = (0:0.005:0.8).';
-opts = struct('RelTol',1e-7,'AbsTol',1e-9,'MaxStep',0.01);
-r = mdp.simulate(model,times,opts);
-plot(r.t,abs(r.V(:,r.busIDs==37)))
-xlabel('Time (s)')
-ylabel('Bus 37 voltage magnitude (pu)')
-disp(r.eventLog)
-```
-
-`times` specifies strictly increasing output instants in seconds. The integrator chooses internal steps adaptively. `MaxStep` bounds an internal step. At a scheduled switch, the returned sample includes the applied switch and the recomputed algebraic quantities.
-
-| Result | Meaning |
-| --- | --- |
-| `r.t`, `r.busIDs`, `r.V` | Each row of `V` is a time sample. Its columns are complex bus-voltage phasors in system pu, ordered by external bus ID in `r.busIDs`. |
-| `r.devices{k}.x` | Local differential and algebraic variables in device order. Inspect `.algebraic` and, when supplied, `.variableNames`. |
-| `r.devices{k}.current` | Complex currents in system pu, positive into the network. Column `j` corresponds to `r.devices{k}.bus(j)`. At that port, `SbaseMVA*V.*conj(I)` gives injected MW + j MVAr. |
-| `r.eventLog` | Two columns containing transition times and event labels. |
-| `r.initialResidual` | Infinity norm of the initial descriptor residual using the consistent slope. A steady operating point additionally requires zero differential right-hand sides. |
-| `r.maxAlgebraicResidual` | Largest algebraic residual at the returned samples. |
-
-For machine, controller and computing-load state names, see the [device model reference](device-models.md).
-
-## Run an imported study
+This short check uses the configured bus 3 study before the fault. It gives access to individual device records without running a full comparison.
 
 ```matlab
-setupMatDynPower();
-c = pnnl39.config('matched');
+c = systemConfig('voltageBand','B');
 [r,study] = runDescriptor39(c,[0; 0.05; 0.10]);
-disp([r.site.P(1),r.site.Q(1)])    % 158 MW and 30 MVAr absorbed
+disp([r.site.P(1), r.site.Q(1)])   % 158 MW, 30 MVAr
+disp([r.initialResidual, r.maxAlgebraicResidual])
+k = study.genIndices(r.genBus == 35);
+disp(r.devices{k}.variableNames)
 ```
 
-This short run checks the initial operating point. Use `[r,study] = runDescriptor39(c);` for the configured event and full study horizon. Use `pnnl39.config('baseline')` for the original network with impedance loads. The example reports generator channels in `r.genBus` order and site demand with a positive consumption sign. `runCase39` is the compatibility entry for the historical fixed-step MATLAB implementation. [Case presets, units and channels](../examples/case39/README.md)
+`runDescriptor39` retains local device variables, injected currents and mode context. For a complete comparison, `runBenchmark` returns the physical channels in `q(k).r` and the assessment in `q(k).summary`. It omits the per-device records to reduce memory use.
 
-## Build a case or add a device
+## Read the event sequence
 
-1. Define `model.busIDs`, `model.Y`, `model.V0` and the cell array `model.devices`. Order the admittance rows and columns and the voltage guess by `busIDs`. Use the external bus numbers in device port records. Give each energized island a voltage reference.
-2. Include each branch once, through the admittance matrix or a two-port device. Put study-specific MVA bases, operating points and event schedules in the case builder. [Feeder builder](../examples/twoBus/makeTwoBus.m)
-3. Place a new device in one MATLAB function file in `+devices`. Keep the local equations, terminal currents, steady-state initialization and mass matrix in that file. Keep variable names, state ordering and algebraic masks consistent across those functions. [Device contract and worked examples](descriptor-interface.md)
-4. Start the device at its terminal operating point. Use the returned port current to inspect complex power and the local DAE rows to inspect state derivatives. [Operating-point example](descriptor-interface.md#maintaining-a-device)
+```matlab
+q = runBenchmark('voltageBand');
+plotBenchmark(q);
+for k = 1:numel(q)
+    disp(q(k).summary.status)
+    disp(q(k).summary.events)     % time in seconds, new UPS mode
+    disp(q(k).summary.lossPair)   % external bus numbers for a rotor slip
+end
+r = q(2).r;
+v18 = abs(r.V(:,r.busIDs == 18));
+h = mixedReference39(r);
+angle32_34 = h.deg(:,r.genBus == 32) - h.deg(:,r.genBus == 34);
+```
 
-The solver supports real, constant local mass matrices and index-1 algebraic constraints. The bundled PSS/E importer supports the example's RAW/DYR record types, including two-winding transformers and one generator per generator bus. The network and computing-load models use balanced phasors. [Scope and event semantics](descriptor-interface.md#scope)
+The site can return to backup during recovery. Inspect all events before interpreting the first recovery and last online times. Keep each run's own time vector because confirmed loss can end a run early. The [channel reference](vrt-benchmark.md#reading-a-trajectory) describes the relay clock and units.
+
+## Edit the return rule
+
+Create two copies of the same case. Change one parameter and leave the fault and numerical settings identical.
+
+```matlab
+a = systemConfig('voltageBand','A');
+b = a;
+b.site.relay.reconnectBand = [.95 1.05];
+q = runBenchmark({a,b},struct('Progress',true));
+```
+
+`reconnect` sets uninterrupted eligibility time in seconds. `reconnectBand = []` removes the additional voltage requirement. An optional `returnGate` function overrides that band. It receives time, measured voltage and nine computing states, and returns a finite scalar. Nonnegative values permit the dwell timer to advance while the envelope also permits return. Keep the callback free of side effects.
+
+## Check the installation
+
+```matlab
+setupMatDynPower();
+addpath('tests');
+testBenchmark();
+testIBRDevices();
+testSyncedVrt();
+testMixed39();
+testMixedAssessment39();
+```
+
+After running the supplied voltage-band pair, use `testBandResults(q)` to check the verdicts, transfer timing, voltage qualification and shared trajectory before the first return. See [benchmark guide](vrt-benchmark.md#reproducibility) for a tighter integration check.

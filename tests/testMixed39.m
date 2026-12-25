@@ -1,10 +1,10 @@
 function report=testMixed39()
-%TESTMIXED39 Compare the original preset and the matched IBR replacements.
-    base=pnnl39.config('matched'); base.work.waveAt=Inf;
-    [m0,s0]=makeCase39(base); a0=mdp.assemble(m0);
-    report.originalResidual=norm(mdp.equations(0,a0.z0,a0),inf);
-    assert(all(strcmp(s0.kind,'SM')) && numel(s0.genBus)==10);
+%TESTMIXED39 Check port equivalence at the renewable replacement buses.
     c=mixedConfig39('AA');
+    base=c; base.ibr=[]; % evaluate the underlying RAW generator injections
+    [m0,s0]=makeCase39(base); a0=mdp.assemble(m0);
+    report.machineResidual=norm(mdp.equations(0,a0.z0,a0),inf);
+    assert(all(strcmp(s0.kind,'SM')) && numel(s0.genBus)==10);
     [m,s]=makeCase39(c); a=mdp.assemble(m);
     [f0,i0]=mdp.equations(0,a0.z0,a0);
     [f,i]=mdp.equations(0,a.z0,a);
@@ -26,7 +26,7 @@ function report=testMixed39()
         assert(isequal(alt.Y,m.Y) && isequal(u.z0,a.z0) && isequal(u.M,a.M));
         assert(isequal([alt.events.time],[m.events.time]));
     end
-    % A small generator replacement does not change the passive grid.
+    % Verify neutral directions and damping at the shared equilibrium.
     report.modes=smallSignal39(c);
     assert(numel(report.modes.nearZeroModes)==2 && report.modes.rightmostNonNeutral<0);
     report.modes=rmfield(report.modes,'spectrum');

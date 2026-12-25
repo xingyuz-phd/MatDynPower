@@ -4,13 +4,11 @@ function testSyncedVrt(reference)
 % Optional external comparison: put the published Main-v2 dc_vrt.m on the
 % path, then call testSyncedVrt(@dc_vrt). No network or EMT file is needed.
     md=devices.dataCenter(); p=md.parameters(60);
-    cfg=pnnl39.config('matched'); r=md.syncedRelay(); dt=r.detector.step;
+    cfg=systemConfig('envelope','AA'); r=md.syncedRelay(); dt=r.detector.step;
     make=@(a) md.fromOperatingPoint('dc',18,1,p,160,100,cfg.work,a,[]);
     d=make(r);
     assert(isequaln(cfg.site.relay,r) && d.tickStep==.0005);
     assert(isempty(d.guards(0,d.x0,1,d.context)) && isinf(d.nextTickEvent(d.context)));
-    legacy=pnnl39.config('matched','legacy');
-    assert(~isfield(make(legacy.site.relay),'tick'));
     scheduled=md.fromOperatingPoint('dc',18,1,p,160,100,cfg.work,r,[1 1;2 0]);
     assert(~isfield(scheduled,'tick'));
     [lo,hi]=md.envelopeAt(r,[0 dt .5 .5+dt 1 1+dt 1.5 1.5+dt 2 3]);

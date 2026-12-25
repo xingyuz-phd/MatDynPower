@@ -1,101 +1,36 @@
-# PNNL New England 39-bus example
+# 39-bus system
 
-For the mixed SM, GFL and GFM studies with faults at buses 3 and 2, see the [VRT benchmark guide](../../docs/vrt-benchmark.md). The original ten-machine presets below use a different disturbance.
+[Run a comparison](../../README.md) · [Relay and stability checks](../../docs/vrt-benchmark.md) · [Device models](../../docs/device-models.md)
 
-This example uses the PNNL New England 39-bus system and optionally replaces the original Bus 18 load with a grid-coupled RMS model of data-center computing equipment. Bus 16 is the fault location. The supplied 39-bus MATLAB program, RAW network and DYR dynamics are included for comparison.
+The three studies share a balanced positive-sequence network at 60 Hz on a 100 MVA base. The [input files](data) come from the [PNNL enhanced IEEE 39-bus system](https://github.com/pnnltestsystem/Enhanced-IEEE-39-Bus-System-with-Inverter-based-Resources-on-Multi-Time-Scale-Platforms). The importer reads the PSS/E RAW network and DYR dynamics. The network contains 39 buses, 34 lines and 12 two-winding transformers.
 
-## Run the descriptor model
+## Operating point
 
-From the repository root in MATLAB, run the matched site for a short output grid.
+[`makeCase39`](makeCase39.m) builds one device per generating unit. The GFL at bus 35 and GFM at bus 38 take their terminal voltages and complex power injections from the solved power flow. Their initialization accounts for the filter and grid-side reactor. This preserves dispatch across all comparisons.
 
-```matlab
-setupMatDynPower();
-c = pnnl39.config('matched');
-[r, study] = runDescriptor39(c,(0:0.01:0.1).');
-plot(r.t, abs(r.V(:,r.busIDs==18)))
-```
-
-Use `runDescriptor39` for the configured study horizon and output grid. The case builder supplies its external bus numbers and operating point to the same assembler and solver as the two-bus example. The following sections describe the dataset and the original fixed-step reference study.
-
-## Historical fixed-step reference
-
-Open the repository root in MATLAB. The solver uses base MATLAB.
-
-```matlab
-r = runCase39('matched');          % 158 MW + j30 MVAr initially at Bus 18
-plotCase39(r)
-c = case39Config('emt');           % EMT workload and event timing
-r = runCase39(c);
-plotCase39(r)
-```
-
-| Preset | What changes |
+| Bus | Device |
 | --- | --- |
-| `baseline` | Reproduces the supplied static-load network and original generator-trip setup. Bus 32 trips at 5 s. Modified Euler uses 0.004166 s and records every fourth step. Set `c.event='fault'` for the source's alternative Bus 16 fault. |
-| `matched` | Replaces Bus 18 load ID 1 at the original solved operating point. The initial workload is 0.8 pu. The UPS branch draws 128 MW and the auxiliary equivalent draws 30 MW and 30 MVAr. The 0.5 Hz workload modulation starts at 20 s. |
-| `emt` | Uses the EMT site annotation of 200 MW at 1 pu workload as a sizing target at the original solved Bus 18 voltage. Initial demand is recalculated because the local workload starts at 0.1 pu, then ramps to 0.8 pu from 2 to 2.5 s. |
-| `nameplate` | Uses the same timing with an explicit 90 MVA computing-equipment base, corresponding to 60 parallel 1.5 MVA UPS units in the EMT case. The resulting MW follow the equations. |
-
-The three dynamic-site presets default to a Bus 16 fault from 10.0 to 10.1 s and run for 30 s. Fault impedance is the supplied phasor script's `j0.1` ohm on the Bus 16 voltage base. After 20 s the local workload alternates between 0.24 and 1.04 pu, with a time average of 0.8 pu. Set `c.work.waveAt=Inf` to disable modulation. The historical fixed-step solver uses a 0.5 ms step in the site presets. For the descriptor solver, `c.dt*c.stride` sets the default output spacing and `ode15s` chooses internal integration steps.
-
-## Change a study
-
-```matlab
-setupMatDynPower();
-c = pnnl39.config('matched');
-c.event = 'none';
-c.site.modeSchedule = [1 2; 2 0];  % enter bypass at 1 s; return online at 2 s
-c.work.waveAt = Inf;
-c.stop = 3;
-[r,study] = runDescriptor39(c);
-r.initialResidual                 % initial descriptor consistency
-study.siteMVA                     % computing-equipment MVA base
-r.eventLog                        % actual applied events and transfers
-plot(r.t, r.site.P)               % positive MW = site consumption
-```
-
-## Project map
-
-| Location | Responsibilities |
-| --- | --- |
-| [case configuration](+pnnl39/config.m) | Dataset paths, events, solver settings, site sizing, VRT and workload |
-| [data](data) | Supplied PSS/E v34 RAW network and DYR device parameters |
-| [+psio](../../+psio) | RAW/DYR parsing, supported device records and external bus numbers |
-| [+psnet](../../+psnet) and [+case39legacy](+case39legacy) | Y-bus, Newton power flow, load conversion, generator Norton equivalent, fault stamps and coupled network solution |
-| [Synchronous generating unit](../../+devices/synchronousMachine.m) | GENROU machine, IEEET1 exciter, HYGOV/TGOV1 governors, initialization and state limits |
-| [Data center](../../+devices/dataCenter.m) | Paper parameters, nine-state dynamics, equilibrium, workload and UPS supervisory logic |
-| [Reference integrator](+case39legacy/simulateReference.m) | Event handling, coupled predictor/corrector, and output channels |
-| [reference](reference) | Original single-file MATLAB program supplied with this project |
-
-The dataset has 39 buses, 10 machines, 34 lines, 12 transformers, and 19 in-service loads. Although the DYR filename contains `only_TGOV1`, Bus 30 uses HYGOV and buses 31–39 use TGOV1. The input reader follows this dataset's PSS/E v34 conventions, including one machine per generator bus and two-winding transformers. Extend the parsers and initialization together when adding additional PSS/E record types.
+| 30 | GENROU synchronous machine with IEEET1 excitation and HYGOV governor |
+| 31–34, 36–37, 39 | GENROU synchronous machines with IEEET1 excitation and TGOV1 governors |
+| 35 | Grid-following converter with PLL and active and reactive power control |
+| 38 | Grid-forming converter with frequency and voltage droop |
+| 18 | Computing load supplied through a UPS, plus auxiliary admittance |
 
 ## Bus 18 model
 
-The original load is identified by bus number **and** load ID. Its MW and MVAr participate in power-flow initialization at the replacement operating point. During dynamics the original load stamp is removed exactly once. Other loads retain the source program's constant-impedance conversion.
+The data center replaces load ID 1 once, after the power flow. Its initial demand is 158 MW and 30 MVAr. The UPS branch draws 128 MW at a constant workload of 0.8 pu. A separate admittance draws 30 MW and 30 MVAr at the solved voltage. Auxiliary demand varies with voltage squared and remains connected on battery. Other network loads use constant admittances.
 
-The paper model represents the balanced computing branch. Its four energy states belong to the UPS DC link, inverter output capacitor, PFC DC link and buck output. Five controller integrals belong to the AFE, battery converter, VSI, PFC and buck. The model uses the paper's buck capacitance of 2.5 pu and its local-to-common-base conversion. The descriptor solver couples the UPS port current and positive-sequence terminal voltage through network current balance. The historical solver evaluates the same coupling at both Modified Euler stages. The per-phase power balance and the three-phase terminal power follow the source equations.
+The UPS uses a balanced [data center RMS model](https://github.com/xingyuz-phd/Data-Center-Analytical-Dynamic-Model/tree/2187a06690e249c3783ce97b5204e456bf79ea7e/RMS). Its grid current follows the positive-sequence terminal voltage angle. The model omits switching ripple, negative sequence and individual auxiliary motor dynamics.
 
-The paper specifies active power at the port. The separate auxiliary equivalent is 30 MW and 30 MVAr at the original solved Bus 18 voltage. Its admittance is fixed and its absorbed P and Q vary with voltage squared. This follows the voltage dependence of the EMT static branch and provides an editable site approximation. Motor/VFD dynamics, transformer voltage drop, negative sequence and harmonic ripple are outside this implementation. The 200 MW annotation and the 90 MVA UPS nameplate are separate study choices. A 200 MW target refers to the complete modeled site at the sizing voltage, including converter losses and auxiliary demand.
+## Where to make changes
 
-The descriptor example uses the [sampled VRT relay](../../docs/vrt-benchmark.md) with one-cycle measurement, a 1 s enable time, 200 ms transfer delay and 500 ms default return delay. Network voltage drives the relay in closed loop. An explicit mode schedule overrides the automatic relay, including for bypass. The historical fixed-step reference keeps its original linear lookup and 5 s enable time. AFE current follows the positive-sequence voltage angle. The balanced site model does not simulate an AFE PLL.
-
-## Outputs
-
-| Output | Meaning |
+| File | Responsibility |
 | --- | --- |
-| `r.V`, `r.busIDs` | Complex system-base bus-voltage phasors and corresponding external bus numbers |
-| `r.Eterm`, `r.f`, `r.Pgen`, `r.Qgen` | Online terminal voltage magnitude (pu), rotor frequency (Hz), active power (MW) and reactive power (MVAr), ordered by `r.genBus` |
-| `r.site.P`, `r.site.Q` | Total site MW and MVAr absorbed at Bus 18 |
-| `r.site.itMW`, `r.site.chipMW`, `r.site.work` | UPS grid-input MW, delivered chip MW and local workload command (pu) |
-| `r.site.states`, `r.site.volts` | Four energies followed by five PI integrals; voltages ordered AFE, VSI, PFC, buck (pu) |
-| `r.site.mode` | 0 online, 1 battery backup, 2 bypass, 3 soft recovery |
-| `r.initialResidual`, `r.maxAlgebraicResidual` | Descriptor solver consistency at initialization and maximum algebraic residual at reported samples |
-| `study.siteMVA` | Computing-equipment MVA base returned by `runDescriptor39` |
-| `r.initial`, `r.maxPortResidual` | Historical `runCase39` outputs for initial operating-point checks and site-voltage reconstruction |
+| [`systemConfig`](../../systemConfig.m) | Choose a study and variant, set the contingency and return conditions |
+| [`mixedConfig39`](mixedConfig39.m) | Shared operating point, converter assignments and tuning |
+| [`operatingPoint`](+pnnl39/operatingPoint.m) | Load network data, solve the power flow and initialize the site |
+| [`makeCase39`](makeCase39.m) | Assemble device ports, apply the shunt and remove line 3–4 at clearing for bus 3 studies |
+| [`runDescriptor39`](runDescriptor39.m) | Integrate the assembled model and return the local device records |
+| [`channels`](+pnnl39/channels.m) | Convert terminal currents and local states to study channels |
 
-
-## Model sources
-
-- [PNNL enhanced IEEE 39-bus test system](https://github.com/pnnltestsystem/Enhanced-IEEE-39-Bus-System-with-Inverter-based-Resources-on-Multi-Time-Scale-Platforms)
-- [Data center RMS model and sampled VRT controller](https://github.com/xingyuz-phd/Data-Center-Analytical-Dynamic-Model/tree/2187a06690e249c3783ce97b5204e456bf79ea7e/RMS)
-- [DC-EMT v1 and the Bus 18 site](https://github.com/xingyuz-phd/Generic-EMT-Modeling-of-Data-Center-Load)
+Use `r.busIDs` to select voltage columns and `r.genBus` to select generator columns. `r.site.P` and `r.site.Q` are positive for consumption. Generator powers use the opposite sign convention.

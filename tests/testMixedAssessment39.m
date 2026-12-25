@@ -1,5 +1,5 @@
 function testMixedAssessment39()
-%TESTMIXEDASSESSMENT39 Synthetic detector checks. No simulation required.
+%TESTMIXEDASSESSMENT39 Synthetic stability classification checks.
     t=(0:0.01:20).'; n=numel(t);
     base.t=t; base.genBus=[30 31 35 38]; base.kind={'SM','SM','GFL','GFM'};
     base.busIDs=[base.genBus 18]; base.inertia=[4 8 0 0];

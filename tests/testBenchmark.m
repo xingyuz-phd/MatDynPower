@@ -6,13 +6,8 @@ function testBenchmark()
     b.site.relay.reconnectBand=[];
     assert(isequaln(a,b));
     assert(isequal(a.openLine,[3 4]) && abs(a.off-a.on-.2666)<1e-12);
-    original=systemConfig('voltageBand','A','originalFault');
-    legacy=systemConfig('voltageBand','A','legacy');
-    assert(~isfield(original,'openLine') && ~isfield(legacy,'openLine'));
-    assert(abs(original.off-original.on-.27326)<1e-12 && original.off==legacy.off);
-    assert(~isfield(legacy.site.relay,'detector') && legacy.site.relay.delay==.05);
-    assert(isequal(legacy.site.relay.envelopeMaxTime,[1 1.5]));
-    assert(isequaln(original.site.relay,a.site.relay) && a.site.relay.delay==.2);
+    assert(a.faultBus==3 && a.faultOhms==7i && a.site.relay.delay==.2);
+    assert(a.site.relay.detector.step==.0005 && a.site.relay.detector.samples==64);
     assert(isequal(a.site.relay.envelopeMaxTime,[2 2]));
     % Check the shunt and both ends of the line stamp independently.
     [model,~]=makeCase39(a); Y0=model.Y;
@@ -30,10 +25,21 @@ function testBenchmark()
     assert(d.site.relay.reconnect==2 && isequaln(a,systemConfig('reconnectionDelay','A')));
     d.site.relay.reconnect=.2; assert(isequaln(a,d));
     for k={'AA','AB','BA','BB'}
-        assert(isequaln(systemConfig('envelope',k{1}),mixedConfig39(k{1})));
+        e=systemConfig('envelope',k{1});
+        assert(isequaln(e,mixedConfig39(k{1})));
+        assert(e.faultBus==2 && e.faultOhms==.1i && ~isfield(e,'openLine'));
+        assert(abs(e.off-e.on-.231)<1e-12 && e.on==10 && e.stop==32);
+        v=e.site.relay;
+        assert(isequaln(v.detector,a.site.relay.detector) && v.delay==.2);
+        assert(isequal(v.envelopeMaxTime,[2 2]) && isequal(v.high,a.site.relay.high));
+        if e.policy(1)=='A', assert(isequal(v.low,a.site.relay.low));
+        else, assert(isequal(v.low,[0 .35;.15 .35;.5 .5;1.5 .7;2 .9])); end
+        if e.policy(2)=='A', assert(isempty(v.reconnectBand) && v.reconnect==.5);
+        else, assert(isequal(v.reconnectBand,[.95 1.05]) && v.reconnect==2); end
     end
-    ref=systemConfig('envelope','AA'); assert(ref.site.relay.reconnect==.5);
-    old=systemConfig('envelope','AA','legacy'); assert(old.site.relay.reconnect==5);
+    assert(isequaln(systemConfig('envelope','A'),mixedConfig39('AA')));
+    assert(isequaln(systemConfig('envelope','B'),mixedConfig39('BB')));
+    assert(nargin('systemConfig')==2 && nargin('runBenchmark')==2);
     % A short record can check channels but cannot certify stability.
     a.event='none'; a.stop=.5;
     a.site.relay.returnGate=@(t,v,x) min(v-.95,1.05-v);
