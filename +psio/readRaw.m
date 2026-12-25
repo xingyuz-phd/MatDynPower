@@ -29,14 +29,14 @@ function net = readRaw(filename)
     cur = '';
     for k = 1:numel(lines)
         ln = lines{k};
-        if contains(ln, 'BEGIN BUS DATA'),                cur = 'BUS';    continue;
-        elseif contains(ln, 'BEGIN LOAD DATA'),           cur = 'LOAD';   continue;
-        elseif contains(ln, 'BEGIN FIXED SHUNT DATA'),    cur = '';       continue;
-        elseif contains(ln, 'BEGIN GENERATOR DATA'),      cur = 'GEN';    continue;
-        elseif contains(ln, 'BEGIN BRANCH DATA'),         cur = 'BRANCH'; continue;
-        elseif contains(ln, 'BEGIN SYSTEM SWITCHING'),    cur = '';       continue;
-        elseif contains(ln, 'BEGIN TRANSFORMER DATA'),    cur = 'XFMR';   continue;
-        elseif contains(ln, 'BEGIN AREA DATA'),           break;
+        if hasText(ln, 'BEGIN BUS DATA'),                cur = 'BUS';    continue;
+        elseif hasText(ln, 'BEGIN LOAD DATA'),           cur = 'LOAD';   continue;
+        elseif hasText(ln, 'BEGIN FIXED SHUNT DATA'),    cur = '';       continue;
+        elseif hasText(ln, 'BEGIN GENERATOR DATA'),      cur = 'GEN';    continue;
+        elseif hasText(ln, 'BEGIN BRANCH DATA'),         cur = 'BRANCH'; continue;
+        elseif hasText(ln, 'BEGIN SYSTEM SWITCHING'),    cur = '';       continue;
+        elseif hasText(ln, 'BEGIN TRANSFORMER DATA'),    cur = 'XFMR';   continue;
+        elseif hasText(ln, 'BEGIN AREA DATA'),           break;
         end
         if ~isempty(cur) && ~isempty(ln) && ~startsWith(ln, '@!') && ~startsWith(ln, '0 /')
             sec.(cur){end+1} = ln;
@@ -121,4 +121,8 @@ function net = readRaw(filename)
     net.gens     = gens;
     net.branches = branches;
     net.xfmrs    = xfmrs;
+end
+
+function ok=hasText(line,token)
+    ok=~isempty(strfind(line,token)); %#ok<STREMP>
 end

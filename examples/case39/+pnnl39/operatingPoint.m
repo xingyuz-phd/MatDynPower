@@ -5,6 +5,16 @@ function s = operatingPoint(c)
     s.computingModel = computingModel;
     s.machineModel = machineModel;
     [net,dyn] = psio.readCase(c.raw,c.dyr);
+    % Optional constant-power-factor load perturbation, applied BEFORE PF.
+    if isfield(c,'loadScale') && ~isempty(c.loadScale)
+        edit=c.loadScale;
+        validateattributes(edit.factor,{'numeric'},{'scalar','real','positive','finite'});
+        row=find(net.busIDs==edit.bus); assert(isscalar(row),'Unknown perturbation bus.');
+        j=find([net.loads.i]==row & strcmp({net.loads.id},edit.id));
+        assert(isscalar(j),'Expected one demand record.');
+        net.loads(j).pl=net.loads(j).pl*edit.factor;
+        net.loads(j).ql=net.loads(j).ql*edit.factor;
+    end
     nb = numel(net.busIDs);
     Y = psnet.admittance(nb,net.branches,net.xfmrs);
     [V0,S0] = psnet.powerFlow(net,Y);
@@ -13,6 +23,10 @@ function s = operatingPoint(c)
     s.enabled = ~strcmp(c.name,'baseline');
     s.k = find(net.busIDs==c.site.bus,1);
     s.data = computingModel.parameters(net.f0);
+    if isfield(c.site,'recoveryRamp')
+        validateattributes(c.site.recoveryRamp,{'numeric'},{'real','scalar','finite','positive'});
+        s.data.ramp=c.site.recoveryRamp;
+    end
     s.siteMVA=0; s.auxY=0; s.xdc=[];
     s.originalMVA=0; s.replacedMW=0;
     if s.enabled

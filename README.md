@@ -2,6 +2,18 @@
 
 MatDynPower v1.0.0 is a MATLAB framework for balanced, positive-sequence power-system dynamics. A case connects devices to buses. Each device provides its descriptor equations, mass matrix, operating-point initializer and terminal currents. The solver assembles the system, integrates it with `ode15s` and restores algebraic consistency after switches.
 
+## Reproduce the 39-bus voltage ride-through study
+
+From the repository root, compare two data center return policies with a fixed 200 ms delay. The second policy also requires 0.95 to 1.05 pu at bus 18. Both runs use eight synchronous machines, a GFL at bus 35 and a GFM at bus 38.
+
+```matlab
+q = runBenchmark('voltageBand');
+plotBenchmark(q);
+disp({q.summary})
+```
+
+The [VRT benchmark guide](docs/vrt-benchmark.md) covers all three cases, reference outcomes, tests and controller customization. The full benchmark was exercised with GNU Octave 11.3.0.
+
 ## Run a first model
 
 Open the repository root in MATLAB and run the two-bus feeder. The demand changes at 0.15 s and a shunt closes at 0.40 s. The example uses base MATLAB R2024b.

@@ -13,9 +13,33 @@ function [model,study] = makeCase39(c)
     study.genIndices=(1:s.sys.ng).';
     study.siteIndex=[]; study.auxIndex=[];
     study.siteMVA=s.siteMVA; study.originalLoad=s.originalMVA;
+    study.kind=repmat({'SM'},1,s.sys.ng);
+    study.inertia=(s.sys.H.*s.sys.mbase).';
+    [pl,ql]=psnet.staticLoads(net);
+    replacements=[];
+    if isfield(c,'ibr') && ~isempty(c.ibr)
+        replacements=[c.ibr.bus];
+        assert(numel(unique(replacements))==numel(replacements) && ...
+            all(ismember(replacements,study.genBus)),'Check converter bus IDs.');
+    end
     for k=1:s.sys.ng
         bus=study.genBus(k); name=sprintf('generator_%d',bus);
-        model.devices{end+1}=devices.synchronousMachine(name,bus,s.x0(k,:).',s.sys,k);
+        j=find(replacements==bus,1);
+        if isempty(j)
+            d=devices.synchronousMachine(name,bus,s.x0(k,:).',s.sys,k);
+        else
+            entry=c.ibr(j); study.kind{k}=upper(entry.kind); study.inertia(k)=0;
+            switch study.kind{k}
+                case 'GFL', def=devices.gfl();
+                case 'GFM', def=devices.gfm();
+                otherwise, error('case39:IBR','Expected GFL or GFM.');
+            end
+            b=s.sys.genBus(k);
+            Sg=s.S0(b)+complex(pl(b),ql(b));
+            base=struct('f0',net.f0,'sbase',net.sbase);
+            d=def.fromOperatingPoint(name,bus,s.V0(b),Sg,entry.p,base);
+        end
+        model.devices{end+1}=d;
     end
     % Stamp each original load as its own terminal component. The designated
     % record is replaced once; other IDs on the same bus remain connected.

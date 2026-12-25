@@ -15,6 +15,7 @@ function d = dataCenter(name,bus,x0,p,siteMVA,systemMVA,work,relay,modeSchedule)
         d.workload=@workload;
         d.mode=@initialMode;
         d.supervisor=@sampledSupervisor;
+        d.envelopeAt=@envelopeAt;
         return
     end
     if nargin<8, relay=[]; end
@@ -26,6 +27,7 @@ function d = dataCenter(name,bus,x0,p,siteMVA,systemMVA,work,relay,modeSchedule)
             any(diff(modeSchedule(:,1))<=0) || any(~ismember(modeSchedule(:,2),0:2)))
         error('devices:ModeSchedule','Use increasing [time,code] rows with mode code 0, 1, or 2.');
     end
+    if ~isempty(relay) && isempty(modeSchedule), validateRelay(relay); end
     m=initialMode(); x0=x0(:);
     % Port PI commands depend on the physical states, independent of terminal voltage.
     [~,initial]=powerBalances(0,x0,p,1,work.start,m);
@@ -37,6 +39,9 @@ function d = dataCenter(name,bus,x0,p,siteMVA,systemMVA,work,relay,modeSchedule)
     d.context=struct('p',p,'siteMVA',siteMVA,'systemMVA',systemMVA, ...
         'work',work,'relay',relay,'schedule',modeSchedule,'mode',m, ...
         'relayEnabled',false,'requested',false);
+    % Metadata is changed only in accepted transitions. The final context
+    % includes exact event times even for excursions between output samples.
+    d.context.vrtLog=struct('time',{},'event',{},'voltage',{},'mode',{});
     d.evaluate=@equations;
     d.guards=@guards;
     d.transition=@transition;
@@ -188,10 +193,56 @@ function m = initialMode()
         'requestSince',NaN,'normalSince',NaN,'lastSchedule',0);
 end
 
-function [g,direction] = guards(t,~,v,c)
+function validateRelay(r)
+    if isfield(r,'returnGate') && ~isempty(r.returnGate) && ~isa(r.returnGate,'function_handle')
+        error('devices:VRT','returnGate must be a function handle or empty.');
+    end
+    if isfield(r,'envelopeMaxTime')
+        validateattributes(r.envelopeMaxTime,{'numeric'},{'real','vector','numel',2,'nonnegative'});
+    end
+    if isfield(r,'reconnectBand') && ~isempty(r.reconnectBand)
+        validateattributes(r.reconnectBand,{'numeric'},{'real','vector','numel',2,'nonnegative','finite','increasing'});
+    end
+    for table={r.low,r.high}
+        a=table{1};
+        validateattributes(a,{'numeric'},{'real','2d','ncols',2,'nonempty','finite','nonnegative'});
+        if any(diff(a(:,1))<=0)
+            error('devices:VRT','VRT breakpoints must increase in time.');
+        end
+    end
+    validateattributes(r.delay,{'numeric'},{'real','finite','scalar','nonnegative'});
+    validateattributes(r.reconnect,{'numeric'},{'real','finite','scalar','nonnegative'});
+end
+
+function [low,high] = envelopeAt(r,tau)
+% Evaluate the moving limits at scalar elapsed abnormal voltage time tau.
+% Preserve the reference lookup caps for configurations without overrides.
+    caps=[1 1.5];
+    if isfield(r,'envelopeMaxTime'), caps=r.envelopeMaxTime; end
+    low=envelope(r.low,min(tau,caps(1)));
+    high=envelope(r.high,min(tau,caps(2)));
+end
+
+function value = returnMargin(r,v,t,x)
+% Positive inside the optional reconnection band. No band means that
+% clearing the envelope request alone qualifies for the return timer.
+% A custom margin replaces the voltage gate only. The integrator can
+% evaluate it on rejected steps. Never store or advance a timer here.
+    if isfield(r,'returnGate') && ~isempty(r.returnGate)
+        value=r.returnGate(t,v,x(1:9));
+        validateattributes(value,{'numeric'},{'real','scalar','finite'});
+        return
+    end
+    value=1;
+    if isfield(r,'reconnectBand') && ~isempty(r.reconnectBand)
+        value=min(v-r.reconnectBand(1),r.reconnectBand(2)-v);
+    end
+end
+
+function [g,direction] = guards(t,x,v,c)
     % Every active guard crosses upward. A 1e-8 pu deadband prevents a
     % just-detected voltage crossing from retriggering on solver restart.
-    g=-ones(6,1); direction=ones(6,1); tolV=1e-8;
+    g=-ones(7,1); direction=ones(7,1); tolV=1e-8;
     m=c.mode; r=c.relay; vm=abs(v(1));
     if ~isempty(c.schedule)
         k=m.lastSchedule+1;
@@ -206,14 +257,19 @@ function [g,direction] = guards(t,~,v,c)
         if ~c.relayEnabled
             g(3)=t-r.enable;
         else
-            lo=envelope(r.low,min(tau,1.0));
-            hi=envelope(r.high,min(tau,1.5));
+            [lo,hi]=envelopeAt(r,tau);
             margin=min(vm-lo,hi-vm);
             if c.requested, g(2)=margin-tolV; else, g(2)=-margin-tolV; end
             if c.requested && ~strcmp(m.name,'backup')
                 g(4)=t-(m.requestSince+r.delay);
             elseif ~c.requested && strcmp(m.name,'backup')
-                g(4)=t-(m.normalSince+r.reconnect);
+                ret=returnMargin(r,vm,t,x);
+                if isnan(m.normalSince)
+                    g(7)=ret; % enter the closed return band
+                else
+                    g(7)=-ret-tolV; % reset the dwell after an excursion
+                    g(4)=t-(m.normalSince+r.reconnect);
+                end
             end
         end
     end
@@ -225,32 +281,52 @@ end
 function [x,c,changed] = settle(t,x,v,c)
     % Detect level changes across an instantaneous network or device event.
     [g,~]=guards(t,x,v,c);
-    priority=[3,1,2,5,4,6];
+    priority=[3,1,2,7,5,4,6];
     k=find(g(priority)>=-4*eps(max(1,abs(t))),1);
     changed=~isempty(k);
     if changed, [x,c]=transition(priority(k),t,x,v,c); end
 end
 
 function [x,c] = transition(k,t,x,v,c)
+    vm=abs(v(1));
     switch k
         case 1
             if isnan(c.mode.abnormalSince)
                 c.mode.abnormalSince=t;
+                c=logEvent(c,t,vm,'abnormal start');
             else
                 c.mode.abnormalSince=NaN;
+                c=logEvent(c,t,vm,'abnormal end');
             end
         case 2
             c.requested=~c.requested;
             if c.requested
+                c=logEvent(c,t,vm,'request start');
+                if strcmp(c.mode.name,'backup') && ~isnan(c.mode.normalSince)
+                    c=logEvent(c,t,vm,'return reset');
+                end
                 c.mode.requestSince=t; c.mode.normalSince=NaN;
             else
-                c.mode.requestSince=NaN; c.mode.normalSince=t;
+                c.mode.requestSince=NaN;
+                c=logEvent(c,t,vm,'request clear');
+                if returnMargin(c.relay,vm,t,x)>=0
+                    c.mode.normalSince=t;
+                    if strcmp(c.mode.name,'backup'), c=logEvent(c,t,vm,'return start'); end
+                else
+                    c.mode.normalSince=NaN;
+                end
             end
         case 3
             c.relayEnabled=true;
+            c=logEvent(c,t,vm,'relay enabled');
         case 4
-            if c.requested, next='backup'; else, next='online'; end
-            [x,c]=switchMode(t,x,v,c,next);
+            % A simultaneous request crossing can invalidate this timer.
+            if c.requested && ~strcmp(c.mode.name,'backup')
+                [x,c]=switchMode(t,x,v,c,'backup');
+            elseif ~c.requested && strcmp(c.mode.name,'backup') && ...
+                    ~isnan(c.mode.normalSince) && returnMargin(c.relay,vm,t,x)>-1e-8
+                [x,c]=switchMode(t,x,v,c,'online');
+            end
         case 5
             n=c.mode.lastSchedule+1;
             names={'online','backup','bypass'};
@@ -258,12 +334,27 @@ function [x,c] = transition(k,t,x,v,c)
             c.mode.lastSchedule=n;
             [x,c]=switchMode(t,x,v,c,next);
         case 6
-            [x,c]=switchMode(t,x,v,c,'online');
+            if strcmp(c.mode.name,'recovery'), [x,c]=switchMode(t,x,v,c,'online'); end
+        case 7
+            if c.requested || ~strcmp(c.mode.name,'backup'), return; end
+            if isnan(c.mode.normalSince)
+                c.mode.normalSince=t;
+                c=logEvent(c,t,vm,'return start');
+            else
+                c.mode.normalSince=NaN;
+                c=logEvent(c,t,vm,'return reset');
+            end
     end
 end
 
 function [x,c] = switchMode(t,x,v,c,target)
+    old=c.mode.name;
     [c.mode,x]=enterMode(t,abs(v(1)),x,c.p,c.mode,target);
+    if ~strcmp(old,c.mode.name), c=logEvent(c,t,abs(v(1)),c.mode.name); end
+end
+
+function c = logEvent(c,t,vm,event)
+    c.vrtLog(end+1)=struct('time',t,'event',event,'voltage',vm,'mode',c.mode.name);
 end
 
 function [m,x] = sampledSupervisor(t,v,x,p,m,r,schedule)
@@ -282,8 +373,7 @@ function [m,x] = sampledSupervisor(t,v,x,p,m,r,schedule)
         if ~outside, m.abnormalSince=NaN; end
         tau=0;
         if outside, tau=t-m.abnormalSince; end
-        low = envelope(r.low,min(tau,1.0));
-        high = envelope(r.high,min(tau,1.5));
+        [low,high] = envelopeAt(r,tau);
         request = t>=r.enable && (v<low || v>high);
         if request
             m.normalSince=NaN;
@@ -292,8 +382,12 @@ function [m,x] = sampledSupervisor(t,v,x,p,m,r,schedule)
         else
             m.requestSince=NaN;
             if strcmp(m.name,'backup')
-                if isnan(m.normalSince), m.normalSince=t; end
-                if t-m.normalSince>=r.reconnect-1e-10, target='online'; end
+                if returnMargin(r,v,t,x)<0
+                    m.normalSince=NaN;
+                else
+                    if isnan(m.normalSince), m.normalSince=t; end
+                    if t-m.normalSince>=r.reconnect-1e-10, target='online'; end
+                end
             end
         end
     end

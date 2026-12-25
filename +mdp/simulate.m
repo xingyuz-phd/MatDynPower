@@ -8,6 +8,7 @@ function r = simulate(model,times,options)
     end
     rel=option(options,'RelTol',1e-6); ab=option(options,'AbsTol',1e-8);
     maxStep=option(options,'MaxStep',inf);
+    octave=exist('OCTAVE_VERSION','builtin')~=0;
     if ~isscalar(maxStep) || maxStep<=0 || isnan(maxStep)
         error('mdp:MaxStep','MaxStep must be positive.');
     end
@@ -52,7 +53,13 @@ function r = simulate(model,times,options)
             'InitialSlope',dzstart,'Jacobian',@jacAt,'RelTol',rel,'AbsTol',ab, ...
             'MaxStep',min(maxStep,stop-first));
         if ~isempty(mapping), opts=odeset(opts,'Events',@rootsAt); end
-        sol=ode15s(@rightHand,[first stop],zstart,opts);
+        span=[first stop];
+        if octave
+            % Octave has no deval. Request the output grid directly, with
+            % finer sampling for guard interpolation near topology jumps.
+            span=octaveGrid(first,stop,times);
+        end
+        sol=ode15s(@rightHand,span,zstart,opts);
         % A stiff, nearly stationary segment can exhaust the NDF step-size
         % controller before its next scheduled switch. Retry once from exactly
         % the same consistent state, with smaller steps and order at most two.
@@ -61,10 +68,11 @@ function r = simulate(model,times,options)
         if ~located && sol.x(end)<stop-tol(stop)
             cap=min(maxStep,stop-first)/3;
             retryOpts=odeset(opts,'MaxStep',cap,'InitialStep',cap/4,'MaxOrder',2);
-            sol=ode15s(@rightHand,[first stop],zstart,retryOpts);
+            sol=ode15s(@rightHand,span,zstart,retryOpts);
         end
         ids=[]; at=stop;
         if isfield(sol,'xe') && ~isempty(sol.xe)
+            if octave && ~dummy, sol=refineCrossing(sol,segment); end
             at=sol.xe(1);
             ids=unique(sol.ie(abs(sol.xe-at)<=tol(at)),'stable');
         end
@@ -75,12 +83,15 @@ function r = simulate(model,times,options)
         last=row-1;
         while last<n && times(last+1)<at-tol(at), last=last+1; end
         if last>=row
-            samples=deval(sol,times(row:last)); samples=samples(1:numel(z),:);
+            samples=sampleSolution(sol,times(row:last),octave); samples=samples(1:numel(z),:);
             for col=1:size(samples,2)
                 record(times(row),samples(:,col)); row=row+1;
             end
         end
-        endpoint=deval(sol,min(at,sol.x(end))); z=endpoint(1:numel(z)); t=at;
+        endpoint=sampleSolution(sol,min(at,sol.x(end)),octave); z=endpoint(1:numel(z)); t=at;
+        if isfield(options,'Progress') && options.Progress
+            fprintf('Segment %.9f to %.9f s, guards %s\n',first,t,mat2str(ids));
+        end
         if t<=first+tol(t), repeats=repeats+1; else, repeats=0; end
         if repeats>12
             error('mdp:Chatter','Repeated event at %.12g. Re-arm the guard in its transition.',t);
@@ -184,6 +195,52 @@ end
 
 function value=option(o,name,default)
     if isfield(o,name), value=o.(name); else, value=default; end
+end
+
+function grid=octaveGrid(t,b,times)
+    h=b-t;
+    extra=t+[(1e-5:1e-5:min(.005,h)),(.0051:.0001:min(.05,h)), ...
+        (.051:.001:min(.5,h)),(.505:.005:h)].';
+    v=sort([t;times(times>t & times<b);extra(extra<b);b]);
+    grid=v([true;diff(v)>1e-11]); grid(end)=b;
+    if numel(grid)<3, grid=[t;t+h/2;b]; end
+end
+
+function sol=refineCrossing(sol,a)
+    % Octave linearly interpolates event states, which need not satisfy
+    % KCL. Project the bracket onto the algebraic manifold, then refine
+    % the crossing to avoid resetting a timer twice on solver restart.
+    time=sol.xe(1); k=sol.ie(1);
+    j=find(sol.x<time,1,'last');
+    if isempty(j) || j>=numel(sol.x) || time>=sol.x(j+1)-1e-12, return; end
+    lo=sol.x(j); hi=sol.x(j+1);
+    zl=sol.y(:,j); zh=sol.y(:,j+1);
+    gl=guardValues(lo,zl,a); gh=guardValues(hi,zh,a);
+    fl=gl(k); fh=gh(k);
+    if fl*fh>=0, return; end
+    for it=1:8
+        w=-fl/(fh-fl);
+        t=lo+w*(hi-lo); z=mdp.consistent(t,zl+w*(zh-zl),a);
+        g=guardValues(t,z,a);
+        if abs(g(k))<2e-10 || hi-lo<1e-12, break; end
+        if sign(g(k))==sign(fl)
+            lo=t; zl=z; fl=g(k);
+        else
+            hi=t; zh=z; fh=g(k);
+        end
+    end
+    sol.xe(abs(sol.xe-time)<2e-12)=t; sol.ye(:,1)=z;
+end
+
+function out=sampleSolution(sol,t,octave)
+    if ~octave, out=deval(sol,t); return; end
+    if isscalar(t) && isfield(sol,'xe') && ~isempty(sol.xe) && abs(sol.xe(1)-t)<2e-11
+        out=sol.ye(:,1);
+    else
+        k=interp1(sol.x,1:numel(sol.x),t,'nearest','extrap');
+        assert(all(abs(reshape(sol.x(k),[],1)-t(:))<2e-10),'Missing Octave sample.');
+        out=sol.y(:,k);
+    end
 end
 
 function [value,direction,mapping]=guardValues(t,z,a)

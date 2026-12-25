@@ -1,0 +1,11 @@
+*.asv
+*.mat
+*.oct
+*.mex*
+*.log
+*.fig
+*.autosave
+.DS_Store
+/results/
+/scratch/
+/slprj/

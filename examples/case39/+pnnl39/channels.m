@@ -3,29 +3,48 @@ function r=channels(r,s)
     r.config=s.config; r.genBus=s.genBus;
     n=numel(r.t); ng=numel(s.genIndices);
     r.Eterm=zeros(n,ng); r.f=r.Eterm; r.Pgen=r.Eterm; r.Qgen=r.Eterm;
+    r.kind=s.kind; r.inertia=s.inertia; r.angle=zeros(n,ng); r.baseHz=s.baseHz;
+    r.iRef=nan(n,ng); r.iLim=r.iRef; r.iCv=r.iRef; r.aw=r.iRef;
     for k=1:ng
         d=r.devices{s.genIndices(k)};
         v=r.V(:,r.busIDs==s.genBus(k));
         power=s.systemMVA*v.*conj(d.current(:,1));  % positive into network
         r.Pgen(:,k)=real(power); r.Qgen(:,k)=imag(power);
         r.Eterm(:,k)=abs(v).*cellfun(@(ctx) double(ctx.online),d.context(:));
-        r.f(:,k)=s.baseHz*(1+d.x(:,2));
+        r.angle(:,k)=d.x(:,1);
+        if strcmp(s.kind{k},'SM')
+            r.f(:,k)=s.baseHz*(1+d.x(:,2));
+        else
+            r.f(:,k)=s.baseHz*d.x(:,2);
+            if strcmp(s.kind{k},'GFL'), def=devices.gfl(); else, def=devices.gfm(); end
+            for j=1:n
+                [~,~,diag]=def.dae(r.t(j),d.x(j,:).',v(j),d.context{j});
+                r.iRef(j,k)=abs(diag.iref); r.iLim(j,k)=abs(diag.ilim);
+                r.iCv(j,k)=abs(diag.icv); r.aw(j,k)=abs(diag.aw);
+            end
+        end
     end
     if isempty(s.siteIndex), return; end
     computingModel=devices.dataCenter();
     it=r.devices{s.siteIndex}; aux=r.devices{s.auxIndex};
+    if isfield(it.context{end},'vrtLog'), r.site.vrtLog=it.context{end}.vrtLog; end
     v=r.V(:,r.busIDs==s.config.site.bus);
     powerIT=-s.systemMVA*v.*conj(it.current(:,1));
     power=powerIT-s.systemMVA*v.*conj(aux.current(:,1));
     r.site.P=real(power); r.site.Q=imag(power); r.site.itMW=real(powerIT);
     r.site.states=it.x(:,1:9); r.site.volts=zeros(n,4);
     r.site.mode=zeros(n,1); r.site.chipMW=zeros(n,1); r.site.work=zeros(n,1);
+    r.site.iBat=zeros(n,1); r.site.returnTimer=zeros(n,1);
     names={'online','backup','bypass','recovery'};
     for j=1:n
         ctx=it.context{j}; t=r.t(j);
         u=computingModel.workload(t+1e-11,s.config.work);
         [~,a]=computingModel.stateRates(t,it.x(j,1:9).',ctx.p,abs(v(j)),u,ctx.mode);
         r.site.mode(j)=find(strcmp(ctx.mode.name,names))-1;
+        r.site.iBat(j)=a.iBat;
+        if r.site.mode(j)==1 && isfinite(ctx.mode.normalSince)
+            r.site.returnTimer(j)=max(0,t-ctx.mode.normalSince);
+        end
         r.site.chipMW(j)=s.siteMVA*a.pChip;
         r.site.volts(j,:)=a.volts.'; r.site.work(j)=u;
     end

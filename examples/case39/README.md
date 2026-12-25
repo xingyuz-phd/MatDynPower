@@ -1,5 +1,7 @@
 # PNNL New England 39-bus example
 
+For the mixed SM, GFL and GFM studies with faults at buses 3 and 2, see the [VRT benchmark guide](../../docs/vrt-benchmark.md). The original ten-machine presets below use a different disturbance.
+
 This example uses the PNNL New England 39-bus system and optionally replaces the original Bus 18 load with a grid-coupled RMS model of data-center computing equipment. Bus 16 is the fault location. The supplied 39-bus MATLAB program, RAW network and DYR dynamics are included for comparison.
 
 ## Run the descriptor model
