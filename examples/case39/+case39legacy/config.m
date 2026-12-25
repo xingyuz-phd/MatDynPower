@@ -1,4 +1,5 @@
 function c = config(varargin)
-% Same study data for historical and descriptor integrations.
-    c=pnnl39.config(varargin{:});
+% Keep historical fixed-step results on the original continuous envelope.
+    if isempty(varargin), name='matched'; else, name=varargin{1}; end
+    c=pnnl39.config(name,'legacy');
 end

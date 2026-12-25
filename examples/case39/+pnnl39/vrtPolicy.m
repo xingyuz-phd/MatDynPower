@@ -8,14 +8,15 @@ function c = vrtPolicy(c,envelopeID,reconnectID)
 % present, retains its original precedence over automatic supervision.
     envelopeID=validatestring(envelopeID,{'A','B'});
     reconnectID=validatestring(reconnectID,{'A','B'});
+    legacy=~isfield(c.site.relay,'detector');
     original=pnnl39.config('matched');
+    if legacy, original=pnnl39.config('matched','legacy'); end
     r=original.site.relay;
-    % Time caps apply independently to low and high envelope lookup.
-    % A therefore holds 0.60/1.15 pu for sufficiently long disturbances.
-    r.envelopeMaxTime=[1 1.5];
+    % Only the historical linear relay truncates the time lookups.
+    if legacy, r.envelopeMaxTime=[1 1.5]; end
     if strcmp(envelopeID,'B')
         r.low=[0 0.35; 0.15 0.35; 0.5 0.50; 1.5 0.70; 2 0.90];
-        r.envelopeMaxTime(1)=Inf;  % use the entire low-voltage curve
+        if legacy, r.envelopeMaxTime(1)=Inf; end
     end
     r.reconnectBand=[];           % A: no voltage gate after request clears
     if strcmp(reconnectID,'B')

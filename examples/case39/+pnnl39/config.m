@@ -1,6 +1,8 @@
-function c = config(name)
+function c = config(name,relayVersion)
 % All quantities use MW, MVAr, kV, Hz, seconds, or explicitly marked pu.
     if nargin==0, name='matched'; end
+    if nargin<2, relayVersion='synced'; end
+    relayVersion=validatestring(relayVersion,{'synced','legacy'});
     root = fileparts(fileparts(mfilename('fullpath')));
     c.name = char(name);
     c.raw = fullfile(root,'data','IEEE39bus_original_Modified_v34.raw');
@@ -14,9 +16,14 @@ function c = config(name)
     c.site.staticMW = 30; c.site.staticMvar = 30;
     c.site.fullMW = 200;
     c.site.modeSchedule = []; % [time,modeCode]; 0 online, 1 backup, 2 bypass
-    c.site.relay = struct('enable',5,'delay',0.05,'reconnect',5, ...
+    if strcmp(relayVersion,'legacy')
+        c.site.relay = struct('enable',5,'delay',0.05,'reconnect',5, ...
         'low',[0 0.5; 0.5 0.5; 1.5 0.7; 2 0.9], ...
         'high',[0 1.3; 1 1.2; 2 1.1],'band',[0.9 1.1]);
+    else
+        dc=devices.dataCenter();
+        c.site.relay=dc.syncedRelay();
+    end
     c.work = struct('start',0.8,'base',0.8,'rampAt',2,'rampTime',0.5, ...
         'waveAt',20,'frequency',0.5,'duty',0.7,'amplitude',0.4);
     switch c.name

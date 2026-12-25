@@ -69,6 +69,20 @@ function [model,study] = makeCase39(c)
                 @(t,m,x) stampFault(t,m,x,row,y),c.stop);
             model.events=addEvent(model.events,c.off,'fault cleared', ...
                 @(t,m,x) stampFault(t,m,x,row,-y),c.stop);
+            % Optional line protection opens the faulted circuit at clearing.
+            % Remove both series and charging admittances from the RAW model.
+            if isfield(c,'openLine') && ~isempty(c.openLine)
+                [known,ends]=ismember(c.openLine,net.busIDs);
+                assert(numel(ends)==2 && all(known) && ends(1)~=ends(2), ...
+                    'Specify two distinct valid line-end bus numbers.');
+                from=[net.branches.i]; to=[net.branches.j];
+                pick=(from==ends(1) & to==ends(2)) | (from==ends(2) & to==ends(1));
+                assert(nnz(pick)==1,'Expected a unique in-service line.');
+                stamp=sparse(psnet.admittance(numel(net.busIDs),net.branches(pick),[]));
+                label=sprintf('open line %d-%d',c.openLine);
+                model.events=addEvent(model.events,c.off,label, ...
+                    @(t,m,x) openCircuit(t,m,x,stamp),c.stop);
+            end
         case 'trip'
             k=find(study.genBus==c.tripBus);
             if numel(k)~=1, error('case39:Trip','Trip bus must identify one generator.'); end
@@ -114,6 +128,10 @@ end
 
 function [m,x]=stampFault(~,m,x,k,admittance)
     m.Y(k,k)=m.Y(k,k)+admittance;
+end
+
+function [m,x]=openCircuit(~,m,x,stamp)
+    m.Y=m.Y-stamp;
 end
 
 function [m,x]=tripMachine(~,m,x,k)

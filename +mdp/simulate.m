@@ -34,13 +34,34 @@ function r = simulate(model,times,options)
             r.devices{k}.variableNames=model.devices{k}.variableNames;
         end
     end
+    % A sampled controller only sees accepted trajectory samples. Integrate
+    % open loop to the next boundary, discard the part after the first
+    % switch, restore KCL and restart. Never mutate a relay in an RHS call.
+    ticks=find(cellfun(@(d) isfield(d,'tick'),model.devices));
+    clocks=zeros(nd,1); steps=zeros(nd,1); origin=t;
+    for ii=reshape(ticks,1,[])
+        steps(ii)=model.devices{ii}.tickStep;
+        r.devices{ii}.vrtTrace=[];
+    end
     repeats=0;
     applyScheduled();
     [z,slope,r.initialResidual]=settle(t,z,a);
+    tickAtBoundary();
     record(t,z); row=row+1;
     while t<finalTime-tol(finalTime)
         stop=finalTime;
         if next<=ne, stop=min(stop,events(next).time); end
+        for ii=reshape(ticks,1,[])
+            clocked=a.model.devices{ii};
+            finish=clocked.nextTickEvent(clocked.context);
+            if finish>t+tol(t), stop=min(stop,finish); end
+        end
+        if ~isempty(ticks) && next>1
+            % Bound speculative work during the disturbance and restoration.
+            elapsed=t-events(next-1).time;
+            if elapsed<2.5, stop=min(stop,t+.65);
+            elseif elapsed<5, stop=min(stop,t+1.5); end
+        end
         first=t; segment=a;
         [~,~,mapping]=guardValues(t,z,segment);
         dummy=all(a.algebraic); mass=a.M; zstart=z; dzstart=slope;
@@ -58,6 +79,13 @@ function r = simulate(model,times,options)
             % Octave has no deval. Request the output grid directly, with
             % finer sampling for guard interpolation near topology jumps.
             span=octaveGrid(first,stop,times);
+            if ~isempty(ticks)
+                for ii=reshape(ticks,1,[])
+                    span=[span;clockGrid(ii,stop)]; %#ok<AGROW>
+                end
+                span=sort(span);
+                span=span([true;diff(span)>1e-11]); span(end)=stop;
+            end
         end
         sol=ode15s(@rightHand,span,zstart,opts);
         % A stiff, nearly stationary segment can exhaust the NDF step-size
@@ -77,6 +105,25 @@ function r = simulate(model,times,options)
             ids=unique(sol.ie(abs(sol.xe-at)<=tol(at)),'stable');
         end
         if abs(at-stop)<=tol(stop), at=stop; end
+        changes=[]; staged=cell(nd,1);
+        if ~isempty(ticks)
+            % All clocks see the same pre-switch solution. If two clocks
+            % propose different boundaries, consume only their common prefix.
+            endpointTime=at;
+            for ii=reshape(ticks,1,[])
+                staged{ii}=evaluateTicks(ii,endpointTime,sol);
+                when=staged{ii}.when;
+                if ~isempty(when) && when<at-tol(at)
+                    at=when; ids=[];
+                end
+            end
+            for ii=reshape(ticks,1,[])
+                if ~isempty(staged{ii}.trace) && staged{ii}.trace(end,1)>at+tol(at)
+                    staged{ii}=evaluateTicks(ii,at+2*tol(at),sol);
+                end
+                if ~isempty(staged{ii}.when), changes(end+1)=ii; end %#ok<AGROW>
+            end
+        end
         if sol.x(end)<at-tol(at)
             error('mdp:Integration','ode15s stopped at %.12g before %.12g.',sol.x(end),at);
         end
@@ -99,6 +146,12 @@ function r = simulate(model,times,options)
         % Local crossings use pre-event ports. Scheduled edits at the same time
         % then take precedence. Settling after KCL catches jump-induced trips.
         v=complex(z(a.vr),z(a.vi));
+        for ii=reshape(ticks,1,[])
+            acceptTicks(ii,staged{ii});
+        end
+        for ii=changes
+            switchTick(ii);
+        end
         for ie=ids(:).'
             k=mapping(ie,1); g=mapping(ie,2); d=a.model.devices{k};
             [x,d.context]=d.transition(g,t,z(a.index{k}),v(a.ports{k}),d.context);
@@ -107,11 +160,65 @@ function r = simulate(model,times,options)
         end
         applyScheduled();
         [z,slope]=settle(t,z,a);
+        tickAtBoundary();
         while row<=n && abs(times(row)-t)<=tol(t)
             record(times(row),z); row=row+1;
         end
     end
     if row<=n, error('mdp:Output','Output interval is shorter than the event time tolerance.'); end
+
+    function tt=clockGrid(j,untilTime)
+        lastTick=floor((untilTime-origin)/steps(j)+1e-8);
+        tt=origin+(clocks(j):lastTick).'*steps(j);
+        tt=tt(tt<untilTime-tol(untilTime));
+    end
+
+    function batch=evaluateTicks(j,untilTime,solution)
+        dev=a.model.devices{j};
+        tt=clockGrid(j,untilTime);
+        batch=struct('context',dev.context,'when',[],'trace',[]);
+        if isempty(tt), return; end
+        port=a.ports{j};
+        if octave
+            jj=interp1(solution.x,1:numel(solution.x),tt,'nearest','extrap');
+            assert(all(abs(reshape(solution.x(jj),[],1)-tt)<2e-10),'Missing clock sample.');
+            vv=complex(solution.y(a.vr(port),jj),solution.y(a.vi(port),jj)).';
+            xx=solution.y(a.index{j},jj);
+        else
+            vals=deval(solution,tt,[a.vr(port);a.vi(port);a.index{j}]);
+            vv=complex(vals(1,:),vals(2,:)).'; xx=vals(3:end,:);
+        end
+        [batch.context,batch.when,batch.trace]=dev.tick(tt,vv,xx,dev.context);
+    end
+
+    function acceptTicks(j,batch)
+        a.model.devices{j}.context=batch.context;
+        clocks(j)=clocks(j)+size(batch.trace,1);
+        r.devices{j}.vrtTrace=[r.devices{j}.vrtTrace;batch.trace];
+    end
+
+    function switchTick(j)
+        dev=a.model.devices{j}; idx=a.index{j}; port=a.ports{j};
+        vv=complex(z(a.vr(port)),z(a.vi(port)));
+        [z(idx),dev.context]=dev.transition(8,t,z(idx),vv,dev.context);
+        a.model.devices{j}=dev;
+        r.eventLog(end+1,:)={t,[a.names{j} ' sampled switch']};
+    end
+
+    function tickAtBoundary()
+        % Sample scheduled jumps on the right side, once per clock tick.
+        dirty=false;
+        for j=reshape(ticks,1,[])
+            time=origin+clocks(j)*steps(j);
+            if abs(time-t)>tol(t), continue; end
+            dev=a.model.devices{j}; port=a.ports{j};
+            vv=complex(z(a.vr(port)),z(a.vi(port)));
+            [batch.context,batch.when,batch.trace]=dev.tick(time,vv,z(a.index{j}),dev.context);
+            acceptTicks(j,batch);
+            if ~isempty(batch.when), switchTick(j); dirty=true; end
+        end
+        if dirty, [z,slope]=settle(t,z,a); end
+    end
 
     function value=rightHand(time,state)
         % Keep the left-hand forcing at a scheduled discontinuity on this

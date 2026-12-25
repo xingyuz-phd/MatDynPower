@@ -1,12 +1,15 @@
-function results = runBenchmark(study,options)
+function results = runBenchmark(study,options,profile)
 %RUNBENCHMARK Run a pair, one edited config, or a cell of configs.
 % results = runBenchmark('voltageBand'); plotBenchmark(results)
+% original = runBenchmark('voltageBand',struct(),'originalFault');
+% legacy = runBenchmark('voltageBand',struct(),'legacy');
 % results = runBenchmark({systemConfig('envelope','AB'),systemConfig('envelope','BA')});
 % results(k).r holds physical channels. results(k).summary holds the verdict.
 % Options are passed to mdp.simulate. Set Progress=true for segment messages.
     setupMatDynPower();
     if nargin<1, study='voltageBand'; end
     if nargin<2, options=struct; end
+    if nargin<3, profile='synced'; end
     if ~isfield(options,'RelTol'), options.RelTol=3e-6; end
     if ~isfield(options,'AbsTol'), options.AbsTol=3e-8; end
     if ~isfield(options,'MaxStep'), options.MaxStep=.02; end
@@ -15,7 +18,7 @@ function results = runBenchmark(study,options)
     elseif iscell(study)
         cases=study;
     else
-        cases={systemConfig(study,'A'),systemConfig(study,'B')};
+        cases={systemConfig(study,'A',profile),systemConfig(study,'B',profile)};
     end
     assert(~isempty(cases),'Provide at least one configuration.');
     results=repmat(struct('r',[],'summary',[]),1,numel(cases));
@@ -29,8 +32,12 @@ function results = runBenchmark(study,options)
             relay=c.site.relay;
             if c.faultBus==2
                 step=.01;
-                if strcmpi(c.policy(1),'A'), first=c.on+2.8; end
-            elseif relay.reconnect<=.2 && isempty(relay.reconnectBand)
+                if strcmpi(c.policy(1),'A')
+                    first=c.on+2.8;
+                    if isfield(relay,'detector'), first=c.on+2.45; end
+                end
+            elseif relay.reconnect<=.2 && isempty(relay.reconnectBand) && ...
+                    (~isfield(relay,'detector') || isfield(c,'openLine'))
                 first=c.on+3;
             end
         end

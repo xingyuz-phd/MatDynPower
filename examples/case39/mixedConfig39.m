@@ -1,8 +1,9 @@
-function c=mixedConfig39(policy)
+function c=mixedConfig39(policy,relayVersion)
 %MIXEDCONFIG39 Reusable mixed preset, first letter is envelope, second is return.
     if nargin<1, policy='AA'; end
+    if nargin<2, relayVersion='synced'; end
     policy=upper(char(policy)); assert(numel(policy)==2,'Two policy IDs required.');
-    c=pnnl39.config('matched');
+    c=pnnl39.config('matched',relayVersion);
     c=pnnl39.vrtPolicy(c,policy(1),policy(2));
     c.policy=policy; c.site.modeSchedule=[]; c.work.waveAt=Inf; c.f0=60;
     gfl=devices.gfl(); gfm=devices.gfm();

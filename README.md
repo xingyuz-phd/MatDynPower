@@ -4,7 +4,7 @@ MatDynPower v1.0.0 is a MATLAB framework for balanced, positive-sequence power-s
 
 ## Reproduce the 39-bus voltage ride-through study
 
-From the repository root, compare two data center return policies with a fixed 200 ms delay. The second policy also requires 0.95 to 1.05 pu at bus 18. Both runs use eight synchronous machines, a GFL at bus 35 and a GFM at bus 38.
+From the repository root, compare two data center return policies with a fixed 200 ms delay. The second policy also requires 0.95 to 1.05 pu at bus 18. Both runs use eight synchronous machines, a GFL at bus 35 and a GFM at bus 38. The bus 3 shunt lasts 266.60 ms. Clearing opens line 3-4 in both runs.
 
 ```matlab
 q = runBenchmark('voltageBand');
@@ -12,7 +12,7 @@ plotBenchmark(q);
 disp({q.summary})
 ```
 
-The [VRT benchmark guide](docs/vrt-benchmark.md) covers all three cases, reference outcomes, tests and controller customization. The full benchmark was exercised with GNU Octave 11.3.0.
+The [VRT benchmark guide](docs/vrt-benchmark.md) covers all three cases, the synchronized EMT-RMS relay, reference outcomes, tests and controller customization. Use `runBenchmark('voltageBand',struct(),'legacy')` for the earlier continuous relay or `'originalFault'` for its original disturbance with the sampled controller. The full benchmark was exercised with GNU Octave 11.3.0.
 
 ## Run a first model
 

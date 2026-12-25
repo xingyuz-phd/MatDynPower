@@ -16,6 +16,7 @@ function d = dataCenter(name,bus,x0,p,siteMVA,systemMVA,work,relay,modeSchedule)
         d.mode=@initialMode;
         d.supervisor=@sampledSupervisor;
         d.envelopeAt=@envelopeAt;
+        d.syncedRelay=@syncedRelay;
         return
     end
     if nargin<8, relay=[]; end
@@ -46,6 +47,13 @@ function d = dataCenter(name,bus,x0,p,siteMVA,systemMVA,work,relay,modeSchedule)
     d.guards=@guards;
     d.transition=@transition;
     d.settle=@settle;
+    if isempty(modeSchedule) && isfield(relay,'detector')
+        % Only an accepted control tick advances sampled relay memory.
+        d.context.monitor=[];
+        d.tick=@controlTicks;
+        d.tickStep=relay.detector.step;
+        d.nextTickEvent=@nextTickEvent;
+    end
 end
 
 function d = fromOperatingPoint(name,bus,V0,p,siteMVA,systemMVA,work,relay,modeSchedule)
@@ -193,7 +201,24 @@ function m = initialMode()
         'requestSince',NaN,'normalSince',NaN,'lastSchedule',0);
 end
 
+function r = syncedRelay()
+% One-cycle meter and 2 kHz controller for the 60 Hz RMS benchmark.
+% Field names match the other MatDynPower voltage ride-through policies.
+    r=struct('enable',1,'delay',.2,'reconnect',.5,'band',[.9 1.1], ...
+        'low',[0 .5; .5 .5; 1.5 .7; 2 .9],'high',[0 1.3; 1 1.2; 2 1.1], ...
+        'envelopeMaxTime',[2 2],'reconnectBand',[], ...
+        'detector',struct('step',.0005,'window_s',1/60,'samples',64));
+end
+
 function validateRelay(r)
+    if isfield(r,'detector')
+        h=r.detector;
+        validateattributes(h.step,{'numeric'},{'scalar','real','finite','positive'});
+        validateattributes(h.window_s,{'numeric'},{'scalar','real','finite','nonnegative'});
+        validateattributes(h.samples,{'numeric'},{'scalar','real','finite','integer','positive'});
+        validateattributes(r.enable,{'numeric'},{'scalar','real','finite','nonnegative'});
+        validateattributes(r.band,{'numeric'},{'vector','real','finite','nonnegative','numel',2,'increasing'});
+    end
     if isfield(r,'returnGate') && ~isempty(r.returnGate) && ~isa(r.returnGate,'function_handle')
         error('devices:VRT','returnGate must be a function handle or empty.');
     end
@@ -209,18 +234,38 @@ function validateRelay(r)
         if any(diff(a(:,1))<=0)
             error('devices:VRT','VRT breakpoints must increase in time.');
         end
+        if isfield(r,'detector') && (size(a,1)<2 || a(1,1)~=0)
+            error('devices:VRT','Sampled VRT curves require at least two rows starting at zero.');
+        end
     end
     validateattributes(r.delay,{'numeric'},{'real','finite','scalar','nonnegative'});
     validateattributes(r.reconnect,{'numeric'},{'real','finite','scalar','nonnegative'});
 end
 
-function [low,high] = envelopeAt(r,tau)
-% Evaluate the moving limits at scalar elapsed abnormal voltage time tau.
+function [low,high] = envelopeAt(r,tau,tol)
+% During an excursion, evaluate the limits at abnormal voltage age tau.
+% The sampled monitor separately overrides both limits on normal samples.
 % Preserve the reference lookup caps for configurations without overrides.
+    if isfield(r,'detector')
+        caps=[2 2];
+        if isfield(r,'envelopeMaxTime'), caps=r.envelopeMaxTime; end
+        if nargin<3, tol=16*eps(max(1,abs(tau))); end
+        low=nextLimit(r.low,min(tau,caps(1)),tol);
+        high=nextLimit(r.high,min(tau,caps(2)),tol);
+        return
+    end
     caps=[1 1.5];
     if isfield(r,'envelopeMaxTime'), caps=r.envelopeMaxTime; end
     low=envelope(r.low,min(tau,caps(1)));
     high=envelope(r.high,min(tau,caps(2)));
+end
+
+function y=nextLimit(curve,tau,tol)
+% Equivalent to interp1(...,'next') with terminal hold and knot tolerance.
+    y=repmat(curve(end,2),size(tau));
+    for j=size(curve,1)-1:-1:1
+        y(tau-tol<=curve(j,1))=curve(j,2);
+    end
 end
 
 function value = returnMargin(r,v,t,x)
@@ -240,6 +285,9 @@ function value = returnMargin(r,v,t,x)
 end
 
 function [g,direction] = guards(t,x,v,c)
+    if isfield(c,'monitor')
+        g=[]; direction=[]; return
+    end
     % Every active guard crosses upward. A 1e-8 pu deadband prevents a
     % just-detected voltage crossing from retriggering on solver restart.
     g=-ones(7,1); direction=ones(7,1); tolV=1e-8;
@@ -280,6 +328,12 @@ end
 
 function [x,c,changed] = settle(t,x,v,c)
     % Detect level changes across an instantaneous network or device event.
+    if isfield(c,'monitor')
+        % Match the segment boundary tolerance in mdp.simulate.
+        changed=t+max(2e-12,64*eps(max(1,abs(t))))>=nextTickEvent(c);
+        if changed, [x,c]=transition(6,t,x,v,c); end
+        return
+    end
     [g,~]=guards(t,x,v,c);
     priority=[3,1,2,7,5,4,6];
     k=find(g(priority)>=-4*eps(max(1,abs(t))),1);
@@ -344,7 +398,146 @@ function [x,c] = transition(k,t,x,v,c)
                 c.mode.normalSince=NaN;
                 c=logEvent(c,t,vm,'return reset');
             end
+        case 8
+            % The sampled request has already passed its consecutive dwell.
+            % Never re-test a filtered decision against instantaneous voltage.
+            if ~c.monitor.pending || abs(c.monitor.time-t)>1e-10
+                error('devices:Tick','No sampled mode change is due at this time.');
+            end
+            c.monitor.pending=false;
+            target='backup';
+            if ~c.requested, target='online'; end
+            [x,c]=switchMode(t,x,v,c,target);
+            c.vrtLog(end).voltage=c.monitor.measured;
+            c.mode.normalSince=NaN;
     end
+end
+
+function at=nextTickEvent(c)
+% The current ramp completes continuously, independently of control ticks.
+    at=Inf;
+    if strcmp(c.mode.name,'recovery')
+        at=c.mode.time-min(c.mode.ibat0,0)/c.p.ramp;
+    end
+end
+
+function [c,at,trace]=controlTicks(t,V,X,c)
+% Process consecutive accepted control ticks in chronological order. The
+% first contactor change ends the batch. Discard later samples and restart
+% the network after transition(8,...). No state is retained outside c.
+% Meter and time tables follow dc_vrt.m in Data-Center-Analytical-Dynamic-Model.
+    at=[]; trace=zeros(0,8);
+    if isempty(t), return; end
+    t=t(:); raw=abs(V(:)); r=c.relay; h=r.detector;
+    n=numel(t); tol=16*eps(max(1,abs(t))); vTol=1e-10;
+    s=c.monitor;
+    if isempty(s)
+        s=struct('origin',t(1),'time',[],'raw',[],'meterTick',0, ...
+            'ring',repmat(raw(1)^2,h.samples,1),'pending',false, ...
+            'lastNormal',t(1),'measured',raw(1));
+    end
+    if s.pending || numel(raw)~=n || any(~isfinite(raw)) || any(~isfinite(t)) || ...
+            any(abs(diff([s.time;t])-h.step)>max(1e-12,max(tol)))
+        error('devices:Tick','Expected the next finite control samples after any pending transition.');
+    end
+    [v,squares,index]=meterBatch(t,raw,h,s,tol);
+    normal=v>=r.band(1)-vTol & v<=r.band(2)+vTol;
+    normalTimes=t; normalTimes(~normal)=-Inf;
+    last=cummax([s.lastNormal;normalTimes]);
+    tau=t-last(2:end);
+    [lo,hi]=envelopeAt(r,tau,tol);
+    lo(normal)=r.band(1); hi(normal)=r.band(2);
+    if any(lo>hi), error('devices:VRT','Lower limit exceeds upper limit.'); end
+    enabled=t+tol>=r.enable;
+    req=enabled & (v<lo-vTol | v>hi+vTol);
+    backup=strcmp(c.mode.name,'backup');
+    eligible=false(n,1);
+    if backup
+        eligible=~req;
+        if isfield(r,'returnGate') && ~isempty(r.returnGate)
+            for j=find(eligible).'
+                eligible(j)=returnMargin(r,v(j),t(j),X(:,j))>=0;
+            end
+        elseif isfield(r,'reconnectBand') && ~isempty(r.reconnectBand)
+            eligible=eligible & v>=r.reconnectBand(1)-vTol & v<=r.reconnectBand(2)+vTol;
+        end
+        active=eligible; since=c.mode.normalSince; delay=r.reconnect;
+    else
+        active=req; since=c.mode.requestSince; delay=r.delay;
+    end
+    % A false sample clears the timer. A new run starts with zero elapsed
+    % time even when it begins on the last tick of an integration segment.
+    start=active & ~[isfinite(since);active(1:end-1)];
+    if ~isfinite(since), since=-Inf; end
+    run=t; run(~start)=-Inf; run=cummax([since;run]);
+    elapsed=t-run(2:end); elapsed(~active)=0;
+    k=find(active & elapsed+tol>=delay,1);
+    if isempty(k)
+        k=n;
+    else
+        at=t(k); s.pending=true;
+    end
+    % Log only edges on the accepted prefix. The mode is invariant until
+    % the caller commits the physical switch at the end of this prefix.
+    prev=[~isnan(c.mode.abnormalSince),c.relayEnabled,c.requested, ...
+        backup && isfinite(c.mode.normalSince)];
+    changes=diff(double([prev;~normal(1:k),enabled(1:k),req(1:k),eligible(1:k)]),1,1);
+    for j=find(any(changes,2)).'
+        if changes(j,1)>0
+            c.mode.abnormalSince=last(j+1);
+            c=logEvent(c,t(j),v(j),'abnormal start');
+        elseif changes(j,1)<0
+            c.mode.abnormalSince=NaN;
+            c=logEvent(c,t(j),v(j),'abnormal end');
+        end
+        if changes(j,2)>0, c=logEvent(c,t(j),v(j),'relay enabled'); end
+        if changes(j,3)>0
+            c.mode.requestSince=t(j);
+            c=logEvent(c,t(j),v(j),'request start');
+        elseif changes(j,3)<0
+            c.mode.requestSince=NaN;
+            c=logEvent(c,t(j),v(j),'request clear');
+        end
+        if changes(j,4)>0
+            c.mode.normalSince=t(j);
+            c=logEvent(c,t(j),v(j),'return start');
+        elseif changes(j,4)<0
+            c.mode.normalSince=NaN;
+            c=logEvent(c,t(j),v(j),'return reset');
+        end
+    end
+    c.relayEnabled=enabled(k); c.requested=req(k);
+    s.time=t(k); s.raw=raw(k); s.measured=v(k); s.lastNormal=last(k+1);
+    s.meterTick=s.meterTick+index(k);
+    s.ring=squares(index(k)+(1:h.samples).');
+    c.monitor=s;
+    if nargout>2
+        j=1:k;
+        trace=[t(j),raw(j),v(j),tau(j),lo(j),hi(j),req(j),backup*elapsed(j)];
+    end
+end
+
+function [v,q,index]=meterBatch(t,raw,h,s,tol)
+% The meter clock is independent of the controller clock. Carry the last
+% full window of squared magnitudes plus the last interpolation endpoint.
+% Each batch needs one FIR pass, with no accumulated running-sum drift.
+    q=s.ring;
+    if h.window_s==0
+        v=raw; index=zeros(size(t)); return
+    end
+    step=h.window_s/h.samples;
+    index=floor((t-s.origin+tol)/step)-s.meterTick;
+    if index(end)>0
+        tm=min(t(end),s.origin+(s.meterTick+(1:index(end)).')*step);
+        tc=[s.time;t]; vc=[s.raw;raw];
+        j=min(numel(tc)-1,max(1,1+floor((tm-tc(1))/h.step)));
+        w=(tm-tc(j))./(tc(j+1)-tc(j));
+        vm=vc(j)+w.*(vc(j+1)-vc(j));
+        q=[q;vm.^2];
+    end
+    ms=filter(ones(h.samples,1)/h.samples,1,q);
+    v=sqrt(ms(h.samples+index));
+    v=v(:);
 end
 
 function [x,c] = switchMode(t,x,v,c,target)
@@ -360,6 +553,23 @@ end
 function [m,x] = sampledSupervisor(t,v,x,p,m,r,schedule)
 % Combine the EMT time-voltage envelope with the paper's UPS transition resets.
 % An explicit mode schedule overrides automatic trips for controlled experiments.
+    if isempty(schedule) && isfield(r,'detector')
+        % Standalone, one accepted sample per call. Use the same monitor
+        % and contactor state update as the batched descriptor solver.
+        if ~isfield(m,'monitor')
+            validateRelay(r);
+            m.monitor=[]; m.relayEnabled=false;
+        end
+        c.mode=m; c.p=p; c.relay=r; c.monitor=m.monitor;
+        c.requested=isfinite(m.requestSince); c.relayEnabled=m.relayEnabled;
+        c.vrtLog=struct('time',{},'event',{},'voltage',{},'mode',{});
+        if nextTickEvent(c)<=t, [x,c]=transition(6,nextTickEvent(c),x,v,c); end
+        [c,at]=controlTicks(t,v,x(:),c);
+        if ~isempty(at), [x,c]=transition(8,t,x,v,c); end
+        [x,c]=settle(t,x,v,c);
+        m=c.mode; m.monitor=c.monitor; m.relayEnabled=c.relayEnabled;
+        return
+    end
     target = m.name;
     if ~isempty(schedule)
         k = find(schedule(:,1)<=t+1e-10,1,'last');

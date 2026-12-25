@@ -10,28 +10,50 @@ d = runBenchmark('reconnectionDelay'); % 0.2 s versus 2 s
 e = runBenchmark('envelope');          % AA versus BB
 ```
 
-## Cases
+## Cases and profiles
 
 | Study | Three-phase shunt at 10 s | Run 1 | Run 2 |
 | --- | --- | --- | --- |
-| voltageBand | Bus 3, j7 ohm, 273.26 ms | No extra gate | 0.95 to 1.05 pu |
+| voltageBand | Bus 3, j7 ohm, 266.60 ms | No extra gate | 0.95 to 1.05 pu |
 | reconnectionDelay | Same as voltageBand | 200 ms | 2000 ms |
 | envelope | Bus 2, j0.1 ohm, 231 ms | Envelope A, return A | Envelope B, return B |
 
-The bus 3 studies both use envelope A. The first pair holds dwell at 200 ms. The second pair has no extra voltage gate. Clearing removes the shunt with the network intact. The first run of both pairs is identical. The bus 2 study changes two factors. Use the crossed cases below for attribution. Its return A is a 5 s wait with no extra gate, and return B requires 2 s in the band. The two letters in `c.policy` identify the template. The effective settings are always in `c.site.relay`.
+The default profile is `synced`. The bus 3 event represents a line-end fault. Clearing removes the fault shunt and opens line 3-4 in the same event, including its two charging admittances. There is no reclosure. The bus 2 event removes only the shunt. The 200 ms ungated case is shared by the two bus 3 studies. The first pair holds dwell at 200 ms. The second pair has no extra gate. Both use envelope A.
+
+The two letters in `c.policy` identify the starting template. Read the effective settings from `c.site.relay`. In the bus 2 study, return A uses the reference 500 ms dwell with no extra gate. Return B requires 2 s in the band. Envelope B is an experimental lower curve with (s, pu) pairs (0, 0.35), (0.15, 0.35), (0.5, 0.50), (1.5, 0.70) and (2, 0.90). Its upper curve is unchanged. The AA versus BB comparison changes two factors. Use AB and BA for crossed controls.
+
+| Profile | Controller | Bus 3 contingency |
+| --- | --- | --- |
+| synced | Sampled EMT-RMS detector | 266.60 ms, line 3-4 opens |
+| originalFault | Same sampled detector | Original 273.26 ms shunt, grid intact |
+| legacy | Original linear lookup and timings | Original 273.26 ms shunt, grid intact |
 
 ```matlab
+q = runBenchmark('voltageBand',struct(),'originalFault');
+old = runBenchmark('voltageBand',struct(),'legacy');
+oldCase = systemConfig('envelope','AA','legacy');
 ab = systemConfig('envelope','AB');
 ba = systemConfig('envelope','BA');
 crossed = runBenchmark({ab,ba});
 ```
 
+Only the legacy profile uses the 5 s enable, 50 ms trip and linear envelopes with the previous time caps. Its bus 2 return A waits 5 s. The original `runCase39` fixed-step examples retain the historical relay. Use the descriptor solver for the new mixed cases.
+
 ## Model and relay
 
-- The 60 Hz, 100 MVA positive-sequence network uses the included PNNL RAW and DYR files. Retain eight synchronous machines. Replace the generators at 35 and 38 by a GFL and a GFM, respectively. Each device in `+devices` implements its local equations and terminal currents. Shared tuning is in `mixedConfig39`.
-- The matched site replaces load 1 at bus 18. At the solved voltage the computing branch draws 128 MW and the fixed admittance draws 30 MW and 30 Mvar. Workload is constant at 0.8. The rest of the static loads are admittances.
-- Leaving 0.90 to 1.10 pu starts the abnormal-voltage clock. The request relay is enabled at 5 s. A continuous envelope violation for 50 ms transfers the UPS to battery backup. Inspect `+pnnl39/vrtPolicy.m` and `+pnnl39/config.m` for the piecewise-linear knots and lookup time caps.
-- Once the request clears, the return timer accumulates uninterrupted qualifying time. A renewed request or loss of eligibility resets the timer. After qualification the battery current moves toward zero at 0.5 pu/s. Recovery start and online completion are distinct events.
+- The 60 Hz, 100 MVA positive-sequence model uses the PNNL RAW and DYR files. Eight machines keep their original dynamics. A GFL at bus 35 and a GFM at bus 38 preserve the solved dispatch. Tuning is fixed in `mixedConfig39`.
+- The matched site replaces load 1 at bus 18. The computing branch draws 128 MW at the operating point and a fixed admittance draws 30 MW and 30 Mvar. The workload is 0.8. The other loads are admittances.
+- The reference is [dc_vrt.m at 2187a06](https://github.com/xingyuz-phd/Data-Center-Analytical-Dynamic-Model/blob/2187a06690e249c3783ce97b5204e456bf79ea7e/RMS/dc_vrt.m) with [normal-case meter settings](https://github.com/xingyuz-phd/Data-Center-Analytical-Dynamic-Model/blob/2187a06690e249c3783ce97b5204e456bf79ea7e/RMS/DC_RMS_Normal.m#L58-L68). The controller clock is 0.5 ms. Its meter linearly resamples the local magnitude at 64 samples per cycle, takes the trailing one-cycle RMS, and holds the latest reading. Only the relay uses the meter. Power equations use the solved phasor.
+- A reading in 0.90 to 1.10 pu resets the excursion clock and restores those normal limits. For an abnormal reading, use elapsed time since the last normal sample. Lookup selects the next knot, including an exact knot, and holds the last value beyond 2 s. The formulas below are for envelope A.
+- The request relay is enabled at 1 s. A continuous 200 ms outside the moving limits starts backup. The default controller waits 500 ms back inside the limits to reconnect. The bus 3 studies override this dwell explicitly. Any renewed request or loss of return eligibility clears the return timer. The battery current ramps toward zero at 0.5 pu/s. Another violation can interrupt recovery. A completed ramp is logged as online.
+
+| Excursion age in seconds | Low (pu) | High (pu) |
+| --- | ---: | ---: |
+| Initial abnormal sample at zero age | 0.50 | 1.30 |
+| (0, 0.5] | 0.50 | 1.20 |
+| (0.5, 1.0] | 0.70 | 1.20 |
+| (1.0, 1.5] | 0.70 | 1.10 |
+| Over 1.5 | 0.90 | 1.10 |
 
 ## Designing a new return policy
 
@@ -45,7 +67,7 @@ c.site.relay.returnGate = @(t,v,x) min(v-.96,1.04-v);
 trial2 = runBenchmark(c);
 ```
 
-The optional callback receives time in seconds, local voltage magnitude in pu and the nine computing states in device order. Return a finite continuous scalar, nonnegative for eligible. Clear the callback to restore the configured band. The relay still enforces the envelope, request, dwell and recovery ramp. Keep the function free of side effects. A solver can evaluate rejected or repeated steps. Implement a dynamic controller with explicit states and events in the device model.
+The optional callback receives time in seconds, metered voltage magnitude in pu and the nine computing states in device order. Return a finite continuous scalar, nonnegative for eligible. Clear the callback to restore the configured band. The relay still enforces the envelope, request, dwell and recovery ramp. Keep the function free of side effects. A solver can evaluate rejected or repeated steps. Implement a dynamic controller with explicit states and events in the device model.
 
 ## Read the output
 
@@ -57,19 +79,23 @@ The optional callback receives time in seconds, local voltage magnitude in pu an
 | `site.P`, `site.Q`, `site.itMW` | Total grid draw in MW and Mvar, UPS input in MW |
 | `site.iBat`, `site.mode`, `site.returnTimer`, `site.vrtLog` | Battery current in pu (negative on discharge), mode, active backup dwell in s, event log |
 
+For sampled cases, `r.site.vrtTrace` records each 0.5 ms clock tick. The eight columns are time (s), raw voltage, measured voltage, excursion age (s), lower limit, upper limit, request flag and qualifying dwell (s). The last column captures elapsed time just before switching. Both the measurement and the requested action come from the pre-contact state at a tick. A scheduled topology change at the same time is applied before measurement. Phasor outputs at the switching instant include the resulting mode change. The solver discards speculative states beyond the first accepted contact action and restarts from a consistent network solution.
+
 Modes 0, 1, 2 and 3 denote online, backup, bypass and recovery. Use `mixedReference39(r)` to obtain prefault-referenced angles in degrees relative to the synchronous center of inertia. Use continuous state angles directly. A second phase unwrap can hide a slip.
 
 ## Reference results and checks
 
-Octave 11.3.0 with ode15s, relative tolerance 3e-6, absolute tolerance 3e-8 and maximum step 20 ms. Report times can vary across solvers. The default pair loses synchronism in A after online completion (about 12.095 s), with the first qualifying sample near 12.535 s. B starts recovery near 12.776 s and remains stable through 32 s. The longer ungated delay also gives a stable run. In the bus 2 pair AA slips before recovery and BB settles. This tuned operating point is sensitive to clearing time.
+Use the supplied 266.60 ms value without rounding it to a control tick. Solver defaults are relative tolerance 3e-6, absolute tolerance 3e-8 and maximum step 20 ms. In GNU Octave 11.3.0 the ungated policy starts recovery at 10.470 s, completes it near 12.092 s and loses synchronism near 12.33 s. The band-qualified policy starts recovery near 11.83 s, transfers to battery a second time, then restores the site near 16.2 s. It settles through 32 s. The 2 s ungated policy also settles. In the bus 2 study AA slips and BB settles. The original bus 3 shunt with the updated relay gives two stable runs. The transition region is narrow and the precise events depend on integration accuracy.
 
 `assessMixed39` requires a full turn of relative rotor displacement with at least 0.2 Hz signed slip for 200 ms. It also screens for persistent voltage collapse and inverter drift. A stable verdict requires at least 10 s after clearing and the last online event, plus the final 3 s checks in `mixedCriteria39`. Treat numerical failures and inconclusive records separately. The runner can end confirmed loss records at an early checkpoint. Never extrapolate a stopped trace.
 
 ```matlab
 setupMatDynPower(); addpath('tests');
-testIBRDevices(); testVrtPolicy(); testMixed39();
+testIBRDevices(); testVrtPolicy(); testSyncedVrt(); testMixed39();
 testMixedAssessment39(); testBenchmark();
 tight = runBenchmark('voltageBand',struct('RelTol',3e-7,'AbsTol',3e-9,'MaxStep',.005));
 ```
+
+For an optional direct comparison, add the reference RMS folder to the MATLAB path and call `testSyncedVrt(@dc_vrt)`. The local tests work without that external file. To assert both full-order band verdicts and the order of events, call `testBandResults(q)` on the default pair.
 
 The full runs can take several minutes. Set the option `Progress` to true for event messages. Generated trajectories stay local.

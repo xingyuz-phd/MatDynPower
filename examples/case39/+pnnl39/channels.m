@@ -48,4 +48,21 @@ function r=channels(r,s)
         r.site.chipMW(j)=s.siteMVA*a.pChip;
         r.site.volts(j,:)=a.volts.'; r.site.work(j)=u;
     end
+    if isfield(it,'vrtTrace') && ~isempty(it.vrtTrace)
+        % Control ticks can be much denser than the requested output grid.
+        % Columns: time, raw |V|, meter RMS, age, lower, upper, request,
+        % continuous qualifying dwell immediately before a mode change.
+        z=it.vrtTrace;
+        r.site.vrtTrace=z;
+        step=s.config.site.relay.detector.step;
+        tt=r.t(:);
+        k=floor((tt-z(1,1)+16*eps(max(1,abs(tt))))/step)+1;
+        k=max(1,min(k,size(z,1)));
+        r.site.vrtVoltage=z(k,3);
+        r.site.vrtTau=z(k,4);
+        r.site.vrtLow=z(k,5);
+        r.site.vrtHigh=z(k,6);
+        r.site.vrtRequest=logical(z(k,7));
+        r.site.returnTimer=z(k,8).*(r.site.mode==1);
+    end
 end

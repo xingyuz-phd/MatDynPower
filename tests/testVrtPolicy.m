@@ -5,7 +5,7 @@ function testVrtPolicy()
 % integration and its operating-point consistency are tested separately.
     model=devices.dataCenter();
     p=model.parameters(60);
-    cfg=pnnl39.config('matched');
+    cfg=pnnl39.config('matched','legacy');
     cfg.work.waveAt=Inf;
     aa=pnnl39.vrtPolicy(cfg,'A','A');
     ab=pnnl39.vrtPolicy(cfg,'A','B');

@@ -77,7 +77,7 @@ The paper model represents the balanced computing branch. Its four energy states
 
 The paper specifies active power at the port. The separate auxiliary equivalent is 30 MW and 30 MVAr at the original solved Bus 18 voltage. Its admittance is fixed and its absorbed P and Q vary with voltage squared. This follows the voltage dependence of the EMT static branch and provides an editable site approximation. Motor/VFD dynamics, transformer voltage drop, negative sequence and harmonic ripple are outside this implementation. The 200 MW annotation and the 90 MVA UPS nameplate are separate study choices. A 200 MW target refers to the complete modeled site at the sizing voltage, including converter losses and auxiliary demand.
 
-The online, backup, bypass and recovery modes are available. The automatic relay compares the solved voltage with the moving EMT ride-through envelope after the 5 s enable. It applies the 0.05 s trip delay and 5 s return delay to the resulting request. Scheduled transfers can exercise bypass. The paper's standalone prescribed sag and preselected transfer timestamps are replaced by closed-loop operation on the network. AFE current follows the positive-sequence voltage angle; the balanced phasor model does not simulate PLL angle dynamics.
+The descriptor example uses the [sampled VRT relay](../../docs/vrt-benchmark.md) with one-cycle measurement, a 1 s enable time, 200 ms transfer delay and 500 ms default return delay. Network voltage drives the relay in closed loop. An explicit mode schedule overrides the automatic relay, including for bypass. The historical fixed-step reference keeps its original linear lookup and 5 s enable time. AFE current follows the positive-sequence voltage angle. The balanced site model does not simulate an AFE PLL.
 
 ## Outputs
 
@@ -97,5 +97,5 @@ The online, backup, bypass and recovery modes are available. The automatic relay
 ## Model sources
 
 - [PNNL enhanced IEEE 39-bus test system](https://github.com/pnnltestsystem/Enhanced-IEEE-39-Bus-System-with-Inverter-based-Resources-on-Multi-Time-Scale-Platforms)
-- [Data-center RMS model and paper benchmarks, pinned implementation](https://github.com/xingyuz-phd/Data-Center-Analytical-Dynamic-Model/tree/4fd66189ea509b49667f3f82807ea767edfe7d59/RMS)
+- [Data center RMS model and sampled VRT controller](https://github.com/xingyuz-phd/Data-Center-Analytical-Dynamic-Model/tree/2187a06690e249c3783ce97b5204e456bf79ea7e/RMS)
 - [DC-EMT v1 and the Bus 18 site](https://github.com/xingyuz-phd/Generic-EMT-Modeling-of-Data-Center-Load)
